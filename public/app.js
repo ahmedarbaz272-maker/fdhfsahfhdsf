@@ -43,6 +43,7 @@ async function postJson(url, body) {
 
 function showSignin(message = '') {
   currentUser = null;
+  document.body.classList.remove('workspace-active');
   workspace.hidden = true;
   signin.hidden = false;
   feedback.textContent = message;
@@ -50,6 +51,7 @@ function showSignin(message = '') {
 
 function showWorkspace(user) {
   currentUser = user;
+  document.body.classList.add('workspace-active');
   signin.hidden = true;
   workspace.hidden = false;
   const isAdmin = user.role === 'admin';
