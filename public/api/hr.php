@@ -113,6 +113,53 @@ function hr_optional_datetime(array $input, string $key, string $field): ?string
     return hr_datetime(hr_text($input, $key, 16), $field);
 }
 
+function hr_request_input(): array
+{
+    $contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+    if (str_starts_with($contentType, 'multipart/form-data')) {
+        return is_array($_POST) ? $_POST : [];
+    }
+    return portal_input();
+}
+
+function hr_document_storage_dir(): string
+{
+    $privateRoot = getenv('HR_PORTAL_PRIVATE_ROOT');
+    if (!is_string($privateRoot) || $privateRoot === '') {
+        $localProjectRoot = dirname(__DIR__, 2);
+        $privateRoot = is_file($localProjectRoot . '/app/bootstrap.php')
+            ? $localProjectRoot
+            : dirname($localProjectRoot) . '/hr-portal-private';
+    }
+    return rtrim($privateRoot, DIRECTORY_SEPARATOR) . '/uploads/documents';
+}
+
+function hr_document_files(int $documentId): array
+{
+    $files = glob(hr_document_storage_dir() . '/' . $documentId . '.*');
+    return is_array($files) ? $files : [];
+}
+
+function hr_uploaded_document(array $files, string $field = 'document_file'): ?array
+{
+    $file = $files[$field] ?? null;
+    if (!is_array($file) || (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if ((int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) ($file['tmp_name'] ?? ''))) {
+        hr_fail('The document upload could not be completed.', 422);
+    }
+    if ((int) ($file['size'] ?? 0) < 1 || (int) $file['size'] > 10 * 1024 * 1024) {
+        hr_fail('Documents must be smaller than 10 MB.', 422);
+    }
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file((string) $file['tmp_name']);
+    $allowed = ['application/pdf' => 'pdf', 'image/jpeg' => 'jpg'];
+    if (!isset($allowed[$mime])) {
+        hr_fail('Only JPG, JPEG, and PDF documents are supported.', 422);
+    }
+    return ['tmp_name' => (string) $file['tmp_name'], 'extension' => $allowed[$mime], 'mime' => $mime];
+}
+
 try {
     $user = portal_require_user();
     $db = portal_db();
@@ -240,8 +287,8 @@ try {
 
     portal_method('POST');
     portal_require_csrf();
-    $input = portal_input();
-    $action = hr_enum($input, 'action', ['clock_in', 'clock_out', 'leave_create', 'leave_decide', 'performance_save', 'performance_ack', 'announcement_save', 'event_save', 'document_save', 'profile_save', 'employee_disable', 'employee_remove', 'employee_restore']);
+    $input = hr_request_input();
+    $action = hr_enum($input, 'action', ['clock_in', 'clock_out', 'leave_create', 'leave_decide', 'performance_save', 'performance_ack', 'announcement_save', 'event_save', 'document_save', 'document_delete', 'profile_save', 'employee_disable', 'employee_remove', 'employee_restore']);
     $input = hr_normalize_input($input, $action);
     $db->beginTransaction();
 
@@ -428,10 +475,16 @@ try {
             $id = hr_optional_id($input);
             $title = hr_text($input, 'title', 200);
             $category = hr_text($input, 'category', 100);
-            $url = hr_text($input, 'url', 2048);
-            $parts = parse_url($url);
-            if (!filter_var($url, FILTER_VALIDATE_URL) || !is_array($parts) || strtolower((string) ($parts['scheme'] ?? '')) !== 'https' || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
-                hr_fail('Document URL must be a valid HTTPS link.', 422);
+            $uploaded = hr_uploaded_document($_FILES);
+            $urlInput = hr_text($input, 'url', 2048, false);
+            if ($uploaded === null && $urlInput === '' && $id === null) {
+                hr_fail('Provide an HTTPS document link or upload a JPG, JPEG, or PDF file.', 422);
+            }
+            if ($uploaded === null && $urlInput !== '') {
+                $parts = parse_url($urlInput);
+                if (!filter_var($urlInput, FILTER_VALIDATE_URL) || !is_array($parts) || strtolower((string) ($parts['scheme'] ?? '')) !== 'https' || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+                    hr_fail('Document URL must be a valid HTTPS link.', 422);
+                }
             }
             $description = hr_text($input, 'description', 1000, false);
             if (array_key_exists('scope', $input)) {
@@ -459,25 +512,73 @@ try {
                 }
             }
             $status = hr_enum($input, 'status', ['draft', 'published']);
+            $oldFiles = [];
             if ($id !== null) {
+                $existing = $db->prepare('SELECT id, url FROM hr_documents WHERE id = :id LIMIT 1');
+                $existing->execute(['id' => (int) $id]);
+                $existingDocument = $existing->fetch();
+                if (!is_array($existingDocument)) {
+                    hr_fail('Document not found.', 404);
+                }
+                $oldFiles = hr_document_files((int) $id);
+                $url = $uploaded !== null ? '' : ($urlInput !== '' ? $urlInput : (string) $existingDocument['url']);
                 $statement = $db->prepare('UPDATE hr_documents SET title = :title, category = :category, url = :url, description = :description, audience = :audience, target_user_id = :target_user_id, status = :status WHERE id = :id');
                 $statement->execute(['title' => $title, 'category' => $category, 'url' => $url, 'description' => $description ?: null, 'audience' => $audience, 'target_user_id' => $targetUserId, 'status' => $status, 'id' => (int) $id]);
-                if ($statement->rowCount() === 0) {
-                    $check = $db->prepare('SELECT id FROM hr_documents WHERE id = :id');
-                    $check->execute(['id' => (int) $id]);
-                    if (!$check->fetch()) {
-                        hr_fail('Document not found.', 404);
-                    }
-                }
             } else {
                 $statement = $db->prepare('INSERT INTO hr_documents (title, category, url, description, audience, target_user_id, status, created_by) VALUES (:title, :category, :url, :description, :audience, :target_user_id, :status, :uid)');
-                $statement->execute(['title' => $title, 'category' => $category, 'url' => $url, 'description' => $description ?: null, 'audience' => $audience, 'target_user_id' => $targetUserId, 'status' => $status, 'uid' => $uid]);
+                $statement->execute(['title' => $title, 'category' => $category, 'url' => $uploaded !== null ? '' : $urlInput, 'description' => $description ?: null, 'audience' => $audience, 'target_user_id' => $targetUserId, 'status' => $status, 'uid' => $uid]);
                 $id = (int) $db->lastInsertId();
             }
-            $summary = $targetUserId === null ? 'Shared document link saved' : 'Document link assigned to an individual employee';
-            hr_audit($db, $uid, 'document_link_saved', 'document', (int) $id, $targetUserId, $summary);
+            if ($uploaded !== null) {
+                $storageDir = hr_document_storage_dir();
+                if (!is_dir($storageDir) && !mkdir($storageDir, 0750, true) && !is_dir($storageDir)) {
+                    hr_fail('The document storage folder is not writable.', 500);
+                }
+                $destination = $storageDir . '/' . (int) $id . '.' . $uploaded['extension'];
+                if (!move_uploaded_file($uploaded['tmp_name'], $destination)) {
+                    hr_fail('The uploaded document could not be stored.', 500);
+                }
+                $documentUrl = portal_mount_path() . '/api/document.php?id=' . (int) $id;
+                $urlUpdate = $db->prepare('UPDATE hr_documents SET url = :url WHERE id = :id');
+                $urlUpdate->execute(['url' => $documentUrl, 'id' => (int) $id]);
+                foreach ($oldFiles as $oldFile) {
+                    if ($oldFile !== $destination) {
+                        @unlink($oldFile);
+                    }
+                }
+            } elseif ($oldFiles !== [] && $urlInput !== '') {
+                foreach ($oldFiles as $oldFile) {
+                    @unlink($oldFile);
+                }
+            }
+            $summary = $uploaded !== null ? 'Document file saved' : 'Shared document link saved';
+            if ($targetUserId !== null) {
+                $summary = $uploaded !== null ? 'Document file assigned to an individual employee' : 'Document link assigned to an individual employee';
+            }
+            hr_audit($db, $uid, 'document_saved', 'document', (int) $id, $targetUserId, $summary);
             $db->commit();
             portal_json(['ok' => true, 'id' => (int) $id]);
+
+        case 'document_delete':
+            hr_admin($user);
+            $id = hr_optional_id($input);
+            if ($id === null) {
+                hr_fail('Invalid document ID.', 422);
+            }
+            $lookup = $db->prepare('SELECT id, title, target_user_id FROM hr_documents WHERE id = :id LIMIT 1');
+            $lookup->execute(['id' => (int) $id]);
+            $document = $lookup->fetch();
+            if (!is_array($document)) {
+                hr_fail('Document not found.', 404);
+            }
+            $delete = $db->prepare('DELETE FROM hr_documents WHERE id = :id');
+            $delete->execute(['id' => (int) $id]);
+            hr_audit($db, $uid, 'document_deleted', 'document', (int) $id, $document['target_user_id'] !== null ? (int) $document['target_user_id'] : null, 'Document deleted: ' . (string) $document['title']);
+            $db->commit();
+            foreach (hr_document_files((int) $id) as $file) {
+                @unlink($file);
+            }
+            portal_json(['ok' => true, 'message' => 'Document deleted.']);
 
         case 'profile_save':
             hr_admin($user);

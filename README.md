@@ -1,6 +1,6 @@
 # AuraKare Solutions Employee Portal
 
-The portal provides a PHP/MySQL sign-in flow, role-checked employee and administrator sessions, secure logout, administrator-managed employee invitations, one-time password activation/reset links, and core HR workspace modules for profiles, attendance, leave requests, monthly performance reviews, notices, events, and shared policy/document links. The portal does not include payroll, medical records, automatic leave accrual, file uploads, or email delivery.
+The portal provides a PHP/MySQL sign-in flow, role-checked employee and administrator sessions, secure logout, administrator-managed employee invitations, one-time password activation/reset links, and core HR workspace modules for profiles, attendance, leave requests, monthly performance reviews, notices, events, and shared policy/document links. Administrators can upload JPG/JPEG/PDF documents up to 10 MB, edit document metadata, and permanently delete documents. The portal does not include payroll, medical records, automatic leave accrual, or email delivery.
 
 ## Requirements
 
@@ -44,7 +44,8 @@ After an administrator signs in, the admin workspace can create pending employee
 - `POST /api/logout.php`: CSRF-protected server-side session invalidation.
 - `POST /api/activate.php`: consumes a hashed one-time activation/reset token and stores a `password_hash()` value.
 - `/api/admin/users.php`: requires an active administrator session for account listing, employee invitations, and reset-link issuance.
-- `/api/hr.php`: provides role-scoped HR data and CSRF-protected attendance, leave, performance, notice, event, document-link, profile, and activity-feed actions. Employees receive only their own private records; admins can access company-wide records and the activity feed. Employees see published content for their audience.
+- `/api/hr.php`: provides role-scoped HR data and CSRF-protected attendance, leave, performance, notice, event, document upload/edit/delete, profile, and activity-feed actions. Employees receive only their own private records; admins can access company-wide records and the activity feed. Employees see published content for their audience.
+- `/api/document.php`: authenticates and streams uploaded JPG/JPEG/PDF documents only to administrators or employees authorized by the document audience and publication status.
 - Session cookies are HTTP-only, SameSite Strict, and Secure when HTTPS is detected. Mutating API requests require a session-bound CSRF token. API errors do not return database credentials or raw SQL details.
 
 `config/database.php` provides the PDO connection and reads credentials from the ignored local file or server environment. `app/bootstrap.php` contains shared session, CSRF, role-check, and token helpers. Never commit or deploy the development checkout's `config/database.local.php`; preserve the host-specific file privately. The `public/api/_bootstrap.php` entry point resolves the private code from `HR_PORTAL_PRIVATE_ROOT` or the documented sibling fallback.
@@ -57,5 +58,4 @@ The `public/` folder is the web root. For visual changes, a static server can se
 find app public scripts config -name '*.php' -print0 | xargs -0 -n1 php -l
 ```
 
-The admin role and employee record ownership are enforced on the server; hiding controls in JavaScript does not grant or protect access. Leave is request/approval only, without balance or pay calculations. Attendance timestamps and event scheduling use UTC. Shared documents are HTTPS links and are not uploaded into the portal; use access-controlled links for restricted company material. HR data, payroll, medical records, and leave rules should follow company policy before any future expansion.
-- `/api/hr.php`: provides role-scoped HR data and CSRF-protected attendance, leave, performance, notice, event, document-link, profile, and activity-feed actions. Employees receive only their own private records; admins can access company-wide records and the activity feed. Employees see published content for their audience.
+The admin role and employee record ownership are enforced on the server; hiding controls in JavaScript does not grant or protect access. Leave is request/approval only, without balance or pay calculations. Attendance timestamps and event scheduling use UTC. Uploaded documents are kept under the private portal storage root and are served through the authenticated document endpoint. HR data, payroll, medical records, and leave rules should follow company policy before any future expansion.

@@ -41,6 +41,19 @@ async function postJson(url, body) {
   return data;
 }
 
+async function postMultipart(url, formData) {
+  if (!csrfToken) await refreshCsrf();
+  const response = await fetch(url, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'X-CSRF-Token': csrfToken },
+    body: formData,
+  });
+  const data = await readJson(response);
+  if (data.csrfToken) csrfToken = data.csrfToken;
+  return data;
+}
+
 function showSignin(message = '') {
   currentUser = null;
   document.body.classList.remove('workspace-active');
@@ -65,7 +78,7 @@ function showWorkspace(user) {
   logoutButton.focus();
   hrDashboardContainer.replaceChildren();
   if (window.HRDashboard?.mount) {
-    Promise.resolve(window.HRDashboard.mount(hrDashboardContainer, user, csrfToken, postJson)).catch((error) => {
+    Promise.resolve(window.HRDashboard.mount(hrDashboardContainer, user, csrfToken, postJson, postMultipart)).catch((error) => {
       const message = document.createElement('p');
       message.className = 'feedback';
       message.textContent = error.message || 'The HR dashboard could not be loaded.';

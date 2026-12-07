@@ -16,7 +16,7 @@
     performance: 'Performance', announcements: 'Notices', events: 'Events', documents: 'Documents',
     profile: 'My Profile', 'my-attendance': 'My Attendance', 'my-performance': 'My Performance', activity: 'Activity log',
   };
-  let root, activeUser, csrf, sendJson, data = {}, currentPage = 'overview', loadError = '';
+  let root, activeUser, csrf, sendJson, sendMultipart, data = {}, currentPage = 'overview', loadError = '';
 
   function el(tag, text, className) {
     const node = document.createElement(tag);
@@ -97,7 +97,41 @@
     }
     renderRows(''); tableEl.append(tbody); scroller.append(tableEl); section.append(scroller); parent.append(section);
   }
-  function documentLibrary(parent) {
+  function documentEditor(parent) {
+    const box = el('section', null, 'hr-panel hr-form-panel'); box.append(el('h3', 'Upload or edit a document'));
+    const form = el('form'); form.noValidate = false;
+    const id = el('input'); id.type = 'hidden'; id.name = 'id'; form.append(id);
+    const title = field(form, 'Title', 'title', 'text', true);
+    const category = field(form, 'Category', 'category', 'text', true);
+    const url = field(form, 'HTTPS document URL (optional)', 'url', 'url', false);
+    const file = field(form, 'Upload file (JPG, JPEG, or PDF; max 10 MB)', 'document_file', 'file', false); file.accept = '.jpg,.jpeg,.pdf,application/pdf,image/jpeg';
+    const scope = field(form, 'Who should see this?', 'scope', 'select', true, [['', 'Choose a sharing option'], ['all', 'Everyone'], ['employee', 'All employees'], ['admin', 'Administrators'], ['individual', 'One specific employee']]);
+    const target = field(form, 'Select employee', 'target_user_id', 'select', false, [['', 'Choose an active employee'], ...arr(data.employees).filter(employee => employee.status === 'active').map(employee => [String(employee.id), `${displayName(employee)} · ${employee.email}`])]);
+    const status = field(form, 'Status', 'status', 'select', true, [['draft', 'Draft'], ['published', 'Published']]);
+    const description = field(form, 'Description', 'description', 'textarea', false);
+    const recipientField = target.closest('.hr-field');
+    const syncRecipientField = () => { const individual = scope.value === 'individual'; recipientField.hidden = !individual; target.required = individual; if (!individual) target.value = ''; };
+    scope.addEventListener('change', syncRecipientField); syncRecipientField();
+    const feedback = el('p', '', 'hr-feedback'); feedback.setAttribute('aria-live', 'polite');
+    const submit = el('button', 'Save document', 'hr-button'); submit.type = 'submit'; form.append(submit, feedback);
+    form.addEventListener('submit', async event => {
+      event.preventDefault(); feedback.textContent = ''; submit.disabled = true;
+      if (typeof sendMultipart !== 'function') { feedback.textContent = 'File upload is unavailable. Refresh the portal and try again.'; submit.disabled = false; return; }
+      const body = new FormData(form); body.set('action', 'document_save');
+      try { await sendMultipart('api/hr.php', body); feedback.textContent = 'Document saved.'; form.reset(); id.value = ''; syncRecipientField(); await HRDashboard.refresh(); }
+      catch (error) { feedback.textContent = error.message || 'The document could not be saved.'; }
+      finally { submit.disabled = false; }
+    });
+    box.append(form); parent.append(box);
+    return {
+      load(item) {
+        id.value = item.id || ''; title.value = item.title || ''; category.value = item.category || ''; url.value = /^https:\/\//i.test(String(item.url || '')) ? item.url : '';
+        description.value = item.description || ''; scope.value = item.target_user_id ? 'individual' : (item.audience || 'all'); target.value = item.target_user_id ? String(item.target_user_id) : ''; status.value = item.status || 'draft'; file.value = ''; syncRecipientField(); form.scrollIntoView({ behavior: 'smooth', block: 'center' }); title.focus({ preventScroll: true });
+      },
+    };
+  }
+
+  function documentLibrary(parent, editor) {
     const admin = roleAdmin(); const rows = arr(data.documents);
     const section = panel(admin ? 'Company documents' : 'My document library', admin ? 'Search titles or descriptions, filter by category, and see which employee-specific links are assigned privately.' : 'Search titles or descriptions and narrow the library by category.');
     const controls = el('div', null, 'hr-filter-row'); const query = el('input'); query.type = 'search'; query.placeholder = 'Search documents'; query.setAttribute('aria-label', 'Search documents');
@@ -119,7 +153,17 @@
           adminMeta.append(el('strong', 'Visibility: '), el('span', visibility), el('strong', ' · Status: '), el('span', val(item, ['status'])));
           card.append(adminMeta);
         }
-        if (item.url && /^https:\/\//i.test(String(item.url))) { const link = el('a', 'Open document'); link.href = String(item.url); link.target = '_blank'; link.rel = 'noopener noreferrer'; card.append(link); }
+        if (item.url && (/^https:\/\//i.test(String(item.url)) || /^(?:\/|api\/)/i.test(String(item.url)))) { const link = el('a', 'Open document'); link.href = new URL(String(item.url), window.location.href).href; link.target = '_blank'; link.rel = 'noopener noreferrer'; card.append(link); }
+        if (admin) {
+          const actions = el('div', null, 'hr-actions');
+          const edit = el('button', 'Edit document', 'hr-button'); edit.type = 'button'; edit.addEventListener('click', () => editor.load(item)); actions.append(edit);
+          const remove = el('button', 'Delete document', 'hr-button'); remove.type = 'button'; remove.addEventListener('click', async () => {
+            if (!window.confirm(`Delete “${val(item, ['title'], 'this document')}”? This removes the document record and any uploaded file permanently.`)) return;
+            remove.disabled = true;
+            try { await sendJson('api/hr.php', { action: 'document_delete', id: item.id }); await HRDashboard.refresh(); }
+            catch (error) { remove.disabled = false; window.alert(error.message || 'The document could not be deleted.'); }
+          }); actions.append(remove); card.append(actions);
+        }
         list.append(card);
       });
     };
@@ -379,23 +423,8 @@
     if (currentPage === 'activity' && admin) { activityLog(content); return; }
     if (currentPage === 'documents') {
       if (admin) {
-        const documentForm = addForm(content, 'Share a document link', [
-          { label: 'Existing document ID (leave blank to create)', name: 'id', type: 'number' },
-          { label: 'Title', name: 'title', type: 'text', required: true }, { label: 'Category', name: 'category', type: 'text', required: true },
-          { label: 'HTTPS document URL', name: 'url', type: 'url', required: true },
-          { label: 'Who should see this?', name: 'scope', options: [['', 'Choose a sharing option'], ['all', 'Everyone'], ['employee', 'All employees'], ['admin', 'Administrators'], ['individual', 'One specific employee']], required: true },
-          { label: 'Select employee', name: 'target_user_id', options: [['', 'Choose an active employee'], ...arr(data.employees).filter(employee => employee.status === 'active').map(employee => [String(employee.id), `${displayName(employee)} · ${employee.email}`])] },
-          { label: 'Status', name: 'status', options: [['draft', 'Draft'], ['published', 'Published']], required: true },
-        ], 'document_save', 'Save link', 'Document link saved.');
-        const recipientField = documentForm.target_user_id.closest('.hr-field');
-        const syncRecipientField = () => {
-          const individual = documentForm.scope.value === 'individual';
-          recipientField.hidden = !individual;
-          documentForm.target_user_id.required = individual;
-          if (!individual) documentForm.target_user_id.value = '';
-        };
-        documentForm.scope.addEventListener('change', syncRecipientField);
-        syncRecipientField();
+        const editor = documentEditor(content);
+        documentLibrary(content, editor); return;
       }
       documentLibrary(content); return;
     }
@@ -431,10 +460,10 @@
     render();
   }
   window.HRDashboard = {
-    mount(container, user, csrfToken, postJson) {
+    mount(container, user, csrfToken, postJson, postMultipart) {
       if (!container || typeof container.replaceChildren !== 'function') throw new TypeError('A valid dashboard container is required.');
       if (typeof postJson !== 'function') throw new TypeError('A postJson function is required.');
-      root = container; activeUser = user || {}; csrf = csrfToken || ''; sendJson = postJson; data = {}; loadError = ''; currentPage = 'overview'; render(); refresh();
+      root = container; activeUser = user || {}; csrf = csrfToken || ''; sendJson = postJson; sendMultipart = postMultipart; data = {}; loadError = ''; currentPage = 'overview'; render(); refresh();
     },
     refresh,
   };
