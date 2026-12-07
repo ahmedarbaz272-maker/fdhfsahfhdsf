@@ -519,7 +519,6 @@ try {
             portal_json(['ok' => true]);
 
         case 'employee_disable':
-        case 'employee_remove':
             hr_admin($user);
             $target = filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT);
             if ($target === false || $target === null || $target < 1) {
@@ -532,9 +531,30 @@ try {
             }
             $invalidateLinks = $db->prepare('UPDATE account_tokens SET used_at = UTC_TIMESTAMP() WHERE user_id = :id AND used_at IS NULL');
             $invalidateLinks->execute(['id' => (int) $target]);
-            hr_audit($db, $uid, 'employee_removed_from_directory', 'employee_account', (int) $target, (int) $target, 'Employee removed from the active directory; access disabled and HR records retained');
+            hr_audit($db, $uid, 'employee_access_disabled', 'employee_account', (int) $target, (int) $target, 'Employee portal access disabled; account and HR records retained');
             $db->commit();
-            portal_json(['ok' => true, 'message' => 'Employee removed from the directory. HR records have been retained.']);
+            portal_json(['ok' => true, 'message' => 'Employee access disabled. The account and HR records have been retained.']);
+
+        case 'employee_remove':
+            hr_admin($user);
+            $target = filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT);
+            if ($target === false || $target === null || $target < 1) {
+                hr_fail('Invalid employee.', 422);
+            }
+            $employeeLookup = $db->prepare("SELECT u.id, u.email, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.first_name, p.last_name)), ''), u.email) AS display_name FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.id = :id AND u.role = 'employee' AND u.status = 'disabled' LIMIT 1");
+            $employeeLookup->execute(['id' => (int) $target]);
+            $employee = $employeeLookup->fetch();
+            if (!is_array($employee)) {
+                hr_fail('Only a disabled employee account can be permanently removed.', 409);
+            }
+            hr_audit($db, $uid, 'employee_permanently_removed', 'employee_account', (int) $target, (int) $target, 'Employee account permanently removed: ' . (string) $employee['display_name'] . ' (' . (string) $employee['email'] . ')');
+            $delete = $db->prepare("DELETE FROM users WHERE id = :id AND role = 'employee' AND status = 'disabled'");
+            $delete->execute(['id' => (int) $target]);
+            if ($delete->rowCount() !== 1) {
+                hr_fail('The disabled employee account could not be permanently removed.', 409);
+            }
+            $db->commit();
+            portal_json(['ok' => true, 'message' => 'Employee account and associated HR records were permanently removed.']);
 
         case 'employee_restore':
             hr_admin($user);
