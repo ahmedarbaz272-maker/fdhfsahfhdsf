@@ -243,10 +243,11 @@
           profileInputs.employee_code.focus({ preventScroll: true });
         });
         actions.append(edit);
-        if (employee.status === 'active') {
+        if (employee.status === 'active' || employee.status === 'pending') {
           const disable = el('button', 'Disable access', 'hr-button'); disable.type = 'button';
           disable.addEventListener('click', async () => {
-            if (!window.confirm(`Disable portal access for ${displayName(employee)} (${employee.email})? Their attendance, leave, performance, documents, and audit history will be retained.`)) return;
+            const pendingNote = employee.status === 'pending' ? ' This will also invalidate any outstanding activation link.' : '';
+            if (!window.confirm(`Disable portal access for ${displayName(employee)} (${employee.email})? Their attendance, leave, performance, documents, and audit history will be retained.${pendingNote}`)) return;
             disable.disabled = true;
             try { await sendJson('api/hr.php', { action: 'employee_disable', userId: employee.id }); await HRDashboard.refresh(); }
             catch (error) { disable.disabled = false; window.alert(error.message || 'Employee access could not be disabled.'); }

@@ -207,7 +207,7 @@ try {
             $attendanceTodayCount = (int) $countStatement->fetchColumn();
         }
         $stats = [
-            'employees' => $isAdmin ? count($employees) : 0,
+            'employees' => $isAdmin ? count(array_filter($employees, static fn(array $employee): bool => ($employee['status'] ?? '') === 'active')) : 0,
             'attendanceToday' => $attendanceTodayCount,
             'pendingLeaves' => $isAdmin ? (int) $db->query("SELECT COUNT(*) FROM hr_leaves WHERE status = 'pending'")->fetchColumn() : count(array_filter($leaves, static fn(array $row): bool => $row['status'] === 'pending')),
             'reports' => count($performance),
@@ -518,7 +518,7 @@ try {
             if ($target === false || $target === null || $target < 1) {
                 hr_fail('Invalid employee.', 422);
             }
-            $disable = $db->prepare("UPDATE users SET status = 'disabled', auth_version = auth_version + 1 WHERE id = :id AND role = 'employee' AND status = 'active'");
+            $disable = $db->prepare("UPDATE users SET status = 'disabled', auth_version = auth_version + 1 WHERE id = :id AND role = 'employee' AND status IN ('active', 'pending')");
             $disable->execute(['id' => (int) $target]);
             if ($disable->rowCount() !== 1) {
                 hr_fail('Active employee account not found.', 404);
