@@ -1,13 +1,13 @@
 <?php
 
-// Copy this file to database.local.php on the server and fill in credentials
-// for a dedicated MySQL user granted access only to aurakare1_hr_portal.
+// Copy this file to database.local.php on the server and enter the password
+// privately for the dedicated user granted access only to aurakare1_hr_portal.
 return [
     // Use localhost for a PHP app on the same hosting account. If MilesWeb
     // specifies a different DB host for your site, use the exact value it gives.
     'host' => 'localhost',
     'database' => 'aurakare1_hr_portal',
-    'username' => 'REPLACE_WITH_DEDICATED_DB_USERNAME',
-    'password' => 'REPLACE_WITH_DB_PASSWORD',
+    'username' => 'aurakare1_hr_portal_app',
+    'password' => '',
     'charset' => 'utf8mb4',
 ];
