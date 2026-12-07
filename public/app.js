@@ -11,6 +11,7 @@ const adminTools = document.querySelector('#admin-tools');
 const adminFeedback = document.querySelector('#admin-feedback');
 const linkResult = document.querySelector('#link-result');
 const activationLink = document.querySelector('#activation-link');
+const hrDashboardContainer = document.querySelector('#hr-dashboard-container');
 let csrfToken = '';
 let currentUser = null;
 
@@ -56,10 +57,24 @@ function showWorkspace(user) {
   workspaceTitle.textContent = isAdmin ? 'Admin workspace' : 'Employee workspace';
   accountEmail.textContent = user.email;
   workspaceCopy.textContent = isAdmin
-    ? 'You are signed in with administrator permissions. Use account management to invite employees and issue one-time account links.'
-    : 'You are signed in to your employee workspace. Your account permissions are enforced by the portal server.';
+    ? 'Manage company HR operations and employee access. Sensitive records remain protected by server-side permissions.'
+    : 'View and manage your own HR information, plus company updates and shared policies.';
   adminTools.hidden = !isAdmin;
   logoutButton.focus();
+  hrDashboardContainer.replaceChildren();
+  if (window.HRDashboard?.mount) {
+    Promise.resolve(window.HRDashboard.mount(hrDashboardContainer, user, csrfToken, postJson)).catch((error) => {
+      const message = document.createElement('p');
+      message.className = 'feedback';
+      message.textContent = error.message || 'The HR dashboard could not be loaded.';
+      hrDashboardContainer.append(message);
+    });
+  } else {
+    const message = document.createElement('p');
+    message.className = 'feedback';
+    message.textContent = 'The HR dashboard module is unavailable. Refresh the page or contact an administrator.';
+    hrDashboardContainer.append(message);
+  }
   if (isAdmin) loadAccounts();
 }
 
