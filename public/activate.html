@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f8f7">
+  <meta name="referrer" content="no-referrer">
+  <title>Set your password | AuraKare Solutions</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="activation-page">
+    <section class="activation-card" aria-labelledby="activation-title">
+      <p class="eyebrow dark">SECURE ACCOUNT SETUP</p>
+      <h1 id="activation-title">Set your password</h1>
+      <p class="subhead">Choose a strong password to activate your AuraKare portal account.</p>
+      <form id="activation-form" novalidate>
+        <label for="new-password">New password</label>
+        <input id="new-password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required>
+        <label for="confirm-password">Confirm password</label>
+        <input id="confirm-password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required>
+        <button class="primary" type="submit">Set password <span>↗</span></button>
+        <p class="feedback" id="activation-feedback" aria-live="polite"></p>
+      </form>
+      <a class="back-link" href="./">Return to sign in</a>
+    </section>
+  </main>
+  <script src="activate.js" defer></script>
+</body>
+</html>

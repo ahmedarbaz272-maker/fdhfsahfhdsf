@@ -4,51 +4,48 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f8f7">
+  <meta name="referrer" content="no-referrer">
   <title>AuraKare Solutions | Employee Portal</title>
-  <meta name="description" content="Private AuraCare employee workspace sign-in screen recreation.">
-  <link rel="stylesheet" href="/style.css">
+  <meta name="description" content="Secure AuraKare employee and administrator portal sign-in.">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="layout">
     <section class="welcome" aria-label="AuraKare employee workspace">
-      <div class="brand"><img src="/aurakare-logo.png" alt="AuraKare Solutions"></div>
+      <div class="brand"><img src="aurakare-logo.png" alt="AuraKare Solutions"></div>
       <div class="intro">
         <p class="eyebrow"><i></i> PRIVATE EMPLOYEE WORKSPACE</p>
         <h1>Everything<br>important,<br><span>in one secure<br>place.</span></h1>
-        <p class="summary">Access your employment documents, profile details, and the latest updates from AuraCare Solutions.</p>
+        <p class="summary">Access your employment documents, profile details, and the latest updates from AuraKare Solutions.</p>
       </div>
-      <div class="trust"><span>♧ &nbsp;Role-protected access</span><span>▧ &nbsp;Private documents</span></div>
+      <div class="trust"><span>♧ &nbsp;Role-protected access</span><span>▧ &nbsp;Private workspace</span></div>
     </section>
 
     <section class="signin" id="signin" aria-label="Sign in">
       <div class="form-wrap">
         <p class="eyebrow dark">WELCOME BACK</p>
         <h2>Sign in to your portal</h2>
-        <p class="subhead">Use your AuraCare work email to continue.</p>
+        <p class="subhead">Use your AuraKare work email to continue.</p>
         <form id="login" novalidate>
           <label for="email">Work email</label>
-          <input id="email" type="email" autocomplete="email" value="" placeholder="name@auracaresolutions.com">
+          <input id="email" name="email" type="email" autocomplete="username" required maxlength="254" placeholder="name@aurakaresollutions.com">
           <label for="password">Password</label>
           <div class="password">
-            <input id="password" type="password" autocomplete="current-password" placeholder="Enter your password">
+            <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" placeholder="Enter your password">
             <span aria-hidden="true">♙</span>
           </div>
           <div class="options">
-            <label class="remember"><input type="checkbox" checked> <span>Remember this device</span></label>
-            <button type="button" id="forgot">Forgot password?</button>
+            <span class="session-note">Secure session; sign out when finished.</span>
+            <button type="button" id="forgot">Need a password link?</button>
           </div>
           <button class="primary" type="submit">Continue securely <span>↗</span></button>
           <p class="feedback" id="feedback" aria-live="polite"></p>
         </form>
         <aside class="demo">
-          <b><span>ⓘ</span> Demo access available</b>
-          <p>Employee and Admin sample workspaces are ready for review.</p>
-          <div class="roles">
-            <button type="button" data-role="Employee">♙ &nbsp;Employee</button>
-            <button type="button" data-role="Admin">♙ &nbsp;Admin</button>
-          </div>
+          <b><span>ⓘ</span> Account activation</b>
+          <p>New accounts and password resets require a private, one-time link from an administrator.</p>
         </aside>
-        <p class="security">♙ &nbsp;Your access is protected by AuraCare Solutions security controls.</p>
+        <p class="security">♙ &nbsp;Your password is verified by the secure portal server and is never stored in plain text.</p>
       </div>
     </section>
 
@@ -56,16 +53,44 @@
       <div class="workspace-card">
         <div class="workspace-top">
           <div>
-            <p class="eyebrow dark" id="workspace-role">Employee demo workspace</p>
-            <h2 id="workspace-title">Employee workspace</h2>
+            <p class="eyebrow dark" id="workspace-role">Secure workspace</p>
+            <h2 id="workspace-title">Your workspace</h2>
+            <p class="account-email" id="account-email"></p>
           </div>
           <button class="logout" id="logout" type="button">Log out <span aria-hidden="true">↗</span></button>
         </div>
         <p class="subhead" id="workspace-copy"></p>
-        <p class="demo-note">This role preview is for display only. Sign-in and portal data are not connected.</p>
+        <p class="demo-note" id="workspace-note">Your access is checked against your current server-side account role.</p>
+
+        <section class="admin-tools" id="admin-tools" aria-labelledby="admin-tools-title" hidden>
+          <h3 id="admin-tools-title">Account management</h3>
+          <p class="admin-help">Create employee accounts or issue a one-time activation/reset link. Share links privately; each expires after 24 hours.</p>
+          <form id="invite-form" class="invite-form" novalidate>
+            <label for="invite-email">Employee work email</label>
+            <div class="invite-row">
+              <input id="invite-email" type="email" required maxlength="254" placeholder="employee@aurakaresollutions.com">
+              <button class="secondary" type="submit">Create account</button>
+            </div>
+          </form>
+          <p class="feedback" id="admin-feedback" aria-live="polite"></p>
+          <div class="link-result" id="link-result" hidden>
+            <label for="activation-link">Private one-time link</label>
+            <div class="invite-row">
+              <input id="activation-link" readonly>
+              <button class="secondary" id="copy-link" type="button">Copy link</button>
+            </div>
+          </div>
+          <div class="accounts-heading"><h4>Portal accounts</h4><button id="refresh-accounts" class="text-button" type="button">Refresh</button></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody id="accounts-body"><tr><td colspan="4">Loading accounts…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
       </div>
     </section>
   </main>
-  <script src="/app.js" defer></script>
+  <script src="app.js" defer></script>
 </body>
 </html>

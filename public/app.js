@@ -5,39 +5,216 @@ const workspace = document.querySelector('#workspace');
 const workspaceRole = document.querySelector('#workspace-role');
 const workspaceTitle = document.querySelector('#workspace-title');
 const workspaceCopy = document.querySelector('#workspace-copy');
+const accountEmail = document.querySelector('#account-email');
 const logoutButton = document.querySelector('#logout');
+const adminTools = document.querySelector('#admin-tools');
+const adminFeedback = document.querySelector('#admin-feedback');
+const linkResult = document.querySelector('#link-result');
+const activationLink = document.querySelector('#activation-link');
+let csrfToken = '';
+let currentUser = null;
 
-form.addEventListener('submit', (event) => {
+async function readJson(response) {
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'The request could not be completed.');
+  return data;
+}
+
+async function refreshCsrf() {
+  const response = await fetch('api/csrf.php', { credentials: 'same-origin' });
+  const data = await readJson(response);
+  csrfToken = data.csrfToken;
+  return csrfToken;
+}
+
+async function postJson(url, body) {
+  if (!csrfToken) await refreshCsrf();
+  const response = await fetch(url, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+    body: JSON.stringify(body),
+  });
+  const data = await readJson(response);
+  if (data.csrfToken) csrfToken = data.csrfToken;
+  return data;
+}
+
+function showSignin(message = '') {
+  currentUser = null;
+  workspace.hidden = true;
+  signin.hidden = false;
+  feedback.textContent = message;
+}
+
+function showWorkspace(user) {
+  currentUser = user;
+  signin.hidden = true;
+  workspace.hidden = false;
+  const isAdmin = user.role === 'admin';
+  workspaceRole.textContent = isAdmin ? 'ADMINISTRATOR ACCOUNT' : 'EMPLOYEE ACCOUNT';
+  workspaceTitle.textContent = isAdmin ? 'Admin workspace' : 'Employee workspace';
+  accountEmail.textContent = user.email;
+  workspaceCopy.textContent = isAdmin
+    ? 'You are signed in with administrator permissions. Use account management to invite employees and issue one-time account links.'
+    : 'You are signed in to your employee workspace. Your account permissions are enforced by the portal server.';
+  adminTools.hidden = !isAdmin;
+  logoutButton.focus();
+  if (isAdmin) loadAccounts();
+}
+
+form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  feedback.textContent = 'This visual demo does not authenticate or transmit sign-in details.';
+  feedback.textContent = '';
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  try {
+    const data = await postJson('api/login.php', {
+      email: document.querySelector('#email').value.trim(),
+      password: document.querySelector('#password').value,
+    });
+    csrfToken = data.csrfToken || csrfToken;
+    form.reset();
+    feedback.textContent = '';
+    showWorkspace(data.user);
+  } catch (error) {
+    feedback.textContent = error.message;
+  } finally {
+    submitButton.disabled = false;
+  }
 });
 
 document.querySelector('#forgot').addEventListener('click', () => {
-  feedback.textContent = 'Password reset is not available in this visual demo.';
+  feedback.textContent = 'Ask an administrator for a one-time password link. If you are the only administrator, use the server-side CLI link tool described in the setup guide.';
 });
 
-function openWorkspace(role) {
-  const isAdmin = role === 'Admin';
-  workspaceRole.textContent = `${role} demo workspace`;
-  workspaceTitle.textContent = isAdmin ? 'Admin workspace' : 'Employee workspace';
-  workspaceCopy.textContent = isAdmin
-    ? 'You are viewing the administrator demo area. No administrative data or actions are connected in this visual demo.'
-    : 'You are viewing the employee demo area. No personal records or documents are connected in this visual demo.';
-  signin.hidden = true;
-  workspace.hidden = false;
-  logoutButton.focus();
-}
-
-function logout() {
-  workspace.hidden = true;
-  signin.hidden = false;
-  form.reset();
-  feedback.textContent = 'You have been logged out of the demo workspace.';
-  document.querySelector('[data-role="Employee"]').focus();
-}
-
-document.querySelectorAll('[data-role]').forEach((button) => {
-  button.addEventListener('click', () => openWorkspace(button.dataset.role));
+logoutButton.addEventListener('click', async () => {
+  logoutButton.disabled = true;
+  try {
+    await postJson('api/logout.php', {});
+    csrfToken = '';
+    showSignin('You have been securely logged out.');
+    await refreshCsrf();
+    document.querySelector('#email').focus();
+  } catch (error) {
+    workspaceCopy.textContent = `${error.message} You are still signed in until logout succeeds.`;
+  } finally {
+    logoutButton.disabled = false;
+  }
 });
 
-logoutButton.addEventListener('click', logout);
+async function loadAccounts() {
+  const body = document.querySelector('#accounts-body');
+  body.replaceChildren();
+  const loadingRow = document.createElement('tr');
+  const loadingCell = document.createElement('td');
+  loadingCell.colSpan = 4;
+  loadingCell.textContent = 'Loading accounts…';
+  loadingRow.append(loadingCell);
+  body.append(loadingRow);
+
+  try {
+    const response = await fetch('api/admin/users.php', { credentials: 'same-origin' });
+    const data = await readJson(response);
+    body.replaceChildren();
+    if (!data.users.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 4;
+      cell.textContent = 'No accounts found.';
+      row.append(cell);
+      body.append(row);
+      return;
+    }
+
+    data.users.forEach((user) => {
+      const row = document.createElement('tr');
+      for (const value of [user.email, user.role, user.status]) {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.append(cell);
+      }
+      const actionCell = document.createElement('td');
+      const actionButton = document.createElement('button');
+      actionButton.type = 'button';
+      actionButton.className = 'text-button';
+      actionButton.textContent = user.status === 'disabled' ? 'Unavailable' : (user.status === 'pending' ? 'Activation link' : 'Reset link');
+      actionButton.disabled = user.status === 'disabled';
+      actionButton.addEventListener('click', () => issueLink(user.id));
+      actionCell.append(actionButton);
+      row.append(actionCell);
+      body.append(row);
+    });
+  } catch (error) {
+    body.replaceChildren();
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 4;
+    cell.textContent = error.message;
+    row.append(cell);
+    body.append(row);
+  }
+}
+
+async function issueLink(userId) {
+  adminFeedback.textContent = '';
+  linkResult.hidden = true;
+  try {
+    const data = await postJson('api/admin/users.php', { action: 'reset', userId });
+    displayPrivateLink(data);
+  } catch (error) {
+    adminFeedback.textContent = error.message;
+  }
+}
+
+document.querySelector('#invite-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  adminFeedback.textContent = '';
+  linkResult.hidden = true;
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const email = document.querySelector('#invite-email').value.trim();
+    const data = await postJson('api/admin/users.php', { action: 'invite', email });
+    event.currentTarget.reset();
+    displayPrivateLink(data);
+    await loadAccounts();
+  } catch (error) {
+    adminFeedback.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function displayPrivateLink(data) {
+  adminFeedback.textContent = data.message;
+  activationLink.value = new URL(data.activationPath, window.location.href).href;
+  linkResult.hidden = false;
+  activationLink.focus();
+  activationLink.select();
+}
+
+document.querySelector('#copy-link').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(activationLink.value);
+    adminFeedback.textContent = 'Private link copied. Send it only to the intended account holder.';
+  } catch (_error) {
+    activationLink.focus();
+    activationLink.select();
+    adminFeedback.textContent = 'Copy was unavailable; the link is selected so you can copy it manually.';
+  }
+});
+
+document.querySelector('#refresh-accounts').addEventListener('click', loadAccounts);
+
+(async () => {
+  try {
+    await refreshCsrf();
+    const response = await fetch('api/me.php', { credentials: 'same-origin' });
+    const data = await readJson(response);
+    csrfToken = data.csrfToken || csrfToken;
+    if (data.user) showWorkspace(data.user);
+  } catch (_error) {
+    showSignin('The portal could not connect to its authentication service. Check that the PHP files and database settings are deployed.');
+  }
+})();
