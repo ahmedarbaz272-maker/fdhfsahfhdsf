@@ -204,20 +204,57 @@
       return;
     }
     if (currentPage === 'employees') {
+      const employees = arr(data.employees);
       const addEmployee = el('button', 'Add employee', 'hr-button'); addEmployee.type = 'button';
       addEmployee.addEventListener('click', () => { const tools = document.querySelector('#admin-tools'); if (tools) { tools.open = true; tools.scrollIntoView({ behavior: 'smooth', block: 'center' }); document.querySelector('#invite-email')?.focus({ preventScroll: true }); } });
       content.append(addEmployee);
-      addForm(content, 'Update employee profile', [
+      const profileInputs = addForm(content, 'Update employee profile', [
         { label: 'Employee', name: 'userId', options: arr(data.employees).map(x => [String(val(x, ['id', 'userId', 'user_id'], '')), `${displayName(x)} · ${val(x, ['email'], '')}`]), required: true },
+        { label: 'Email', name: 'email', type: 'email', required: true },
         { label: 'Employee code', name: 'employee_code', type: 'text' },
         { label: 'First name', name: 'firstName', type: 'text' }, { label: 'Last name', name: 'lastName', type: 'text' },
         { label: 'Department', name: 'department', type: 'text' }, { label: 'Job title', name: 'jobTitle', type: 'text' },
         { label: 'Phone', name: 'phone', type: 'tel' }, { label: 'Hire date', name: 'hireDate', type: 'date' },
       ], 'profile_save', 'Save profile', 'Employee profile saved.');
-      table(content, 'Employee directory', arr(data.employees), [
+      const profileForm = profileInputs.userId.form;
+      table(content, 'Employee directory', employees, [
         { label: 'ID', value: x => val(x, ['id', 'userId', 'user_id']) }, { label: 'Name', value: displayName }, { label: 'Department', value: x => val(x, ['department']) },
-        { label: 'Job title', value: x => val(x, ['jobTitle', 'job_title']) }, { label: 'Email', value: x => val(x, ['email']) },
-      ], 'No employees found.', 'Search name, ID, department'); return;
+        { label: 'Job title', value: x => val(x, ['jobTitle', 'job_title']) }, { label: 'Email', value: x => val(x, ['email']) }, { label: 'Access', value: x => val(x, ['status']) },
+      ], 'No employees found.', 'Search name, ID, department');
+      const controls = panel('Employee actions', 'Edit a profile or disable portal access. Disabling prevents future sign-ins and invalidates current sessions; it does not delete employee or HR history.');
+      if (!employees.length) controls.append(el('p', 'No employee accounts found.', 'hr-empty'));
+      employees.forEach(employee => {
+        const item = el('article', null, 'hr-item');
+        item.append(el('h4', `${displayName(employee)} · ${val(employee, ['email'])}`));
+        const meta = el('p', `${val(employee, ['department'])} · Access: ${val(employee, ['status'])}`); item.append(meta);
+        const actions = el('div', null, 'hr-actions');
+        const edit = el('button', 'Edit details', 'hr-button'); edit.type = 'button';
+        edit.addEventListener('click', () => {
+          profileInputs.userId.value = String(employee.id);
+          profileInputs.email.value = employee.email || '';
+          profileInputs.employee_code.value = employee.employee_code || '';
+          profileInputs.firstName.value = employee.first_name || '';
+          profileInputs.lastName.value = employee.last_name || '';
+          profileInputs.department.value = employee.department || '';
+          profileInputs.jobTitle.value = employee.job_title || '';
+          profileInputs.phone.value = employee.phone || '';
+          profileInputs.hireDate.value = employee.hire_date || '';
+          profileForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          profileInputs.employee_code.focus({ preventScroll: true });
+        });
+        actions.append(edit);
+        if (employee.status === 'active') {
+          const disable = el('button', 'Disable access', 'hr-button'); disable.type = 'button';
+          disable.addEventListener('click', async () => {
+            if (!window.confirm(`Disable portal access for ${displayName(employee)} (${employee.email})? Their attendance, leave, performance, documents, and audit history will be retained.`)) return;
+            disable.disabled = true;
+            try { await sendJson('api/hr.php', { action: 'employee_disable', userId: employee.id }); await HRDashboard.refresh(); }
+            catch (error) { disable.disabled = false; window.alert(error.message || 'Employee access could not be disabled.'); }
+          }); actions.append(disable);
+        }
+        item.append(actions); controls.append(item);
+      });
+      content.append(controls); return;
     }
     if (currentPage === 'attendance' || currentPage === 'my-attendance') {
       if (!admin) addClock(content);
@@ -255,7 +292,7 @@
     if (currentPage === 'performance' || currentPage === 'my-performance') {
       if (admin) {
         const form = addForm(content, 'Create or update monthly report', [
-          { label: 'Employee', name: 'userId', options: arr(data.employees).map(x => [String(val(x, ['id', 'userId', 'user_id'], '')), `${displayName(x)} · ${val(x, ['email'], '')}`]), required: true }, { label: 'Month', name: 'month', type: 'month', required: true },
+          { label: 'Employee', name: 'userId', options: arr(data.employees).filter(x => x.status === 'active').map(x => [String(val(x, ['id', 'userId', 'user_id'], '')), `${displayName(x)} · ${val(x, ['email'], '')}`]), required: true }, { label: 'Month', name: 'month', type: 'month', required: true },
           { label: 'Rating (1–5)', name: 'rating', type: 'number', required: true }, { label: 'Summary', name: 'summary', type: 'textarea', required: true },
           { label: 'Goals', name: 'goals', type: 'textarea', required: true }, { label: 'Manager comments', name: 'managerComments', type: 'textarea', required: true },
         ], 'performance_save', 'Save report', 'Monthly report saved.'); form.rating.min = '1'; form.rating.max = '5';
@@ -319,7 +356,7 @@
           { label: 'Title', name: 'title', type: 'text', required: true }, { label: 'Category', name: 'category', type: 'text', required: true },
           { label: 'HTTPS document URL', name: 'url', type: 'url', required: true },
           { label: 'Who should see this?', name: 'scope', options: [['', 'Choose a sharing option'], ['all', 'Everyone'], ['employee', 'All employees'], ['admin', 'Administrators'], ['individual', 'One specific employee']], required: true },
-          { label: 'Select employee', name: 'target_user_id', options: [['', 'Choose an active employee'], ...arr(data.employees).map(employee => [String(employee.id), `${displayName(employee)} · ${employee.email}`])] },
+          { label: 'Select employee', name: 'target_user_id', options: [['', 'Choose an active employee'], ...arr(data.employees).filter(employee => employee.status === 'active').map(employee => [String(employee.id), `${displayName(employee)} · ${employee.email}`])] },
           { label: 'Status', name: 'status', options: [['draft', 'Draft'], ['published', 'Published']], required: true },
         ], 'document_save', 'Save link', 'Document link saved.');
         const recipientField = documentForm.target_user_id.closest('.hr-field');

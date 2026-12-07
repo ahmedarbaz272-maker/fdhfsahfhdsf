@@ -125,7 +125,7 @@ try {
         }
 
         $employees = $isAdmin ? hr_rows($db,
-            "SELECT u.id, u.email, u.role, p.employee_code, p.first_name, p.last_name, p.department, p.job_title, p.phone, p.hire_date FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.role = 'employee' AND u.status = 'active' ORDER BY p.last_name, p.first_name, u.email") : [];
+            "SELECT u.id, u.email, u.role, u.status, p.employee_code, p.first_name, p.last_name, p.department, p.job_title, p.phone, p.hire_date FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.role = 'employee' ORDER BY (u.status = 'active') DESC, p.last_name, p.first_name, u.email") : [];
 
         $whereAttendance = $isAdmin ? '' : ' WHERE a.user_id = ?';
         $whereLeaves = $isAdmin ? '' : ' WHERE l.user_id = ?';
@@ -235,7 +235,7 @@ try {
     portal_method('POST');
     portal_require_csrf();
     $input = portal_input();
-    $action = hr_enum($input, 'action', ['clock_in', 'clock_out', 'leave_create', 'leave_decide', 'performance_save', 'performance_ack', 'announcement_save', 'event_save', 'document_save', 'profile_save']);
+    $action = hr_enum($input, 'action', ['clock_in', 'clock_out', 'leave_create', 'leave_decide', 'performance_save', 'performance_ack', 'announcement_save', 'event_save', 'document_save', 'profile_save', 'employee_disable']);
     $input = hr_normalize_input($input, $action);
     $db->beginTransaction();
 
@@ -487,17 +487,45 @@ try {
                 'job_title' => hr_text($input, 'job_title', 120, false),
                 'phone' => hr_text($input, 'phone', 40, false),
             ];
+            $email = strtolower(hr_text($input, 'email', 254));
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                hr_fail('Enter a valid employee email address.', 422);
+            }
             $hireDate = isset($input['hire_date']) && $input['hire_date'] !== '' ? hr_date(hr_text($input, 'hire_date', 10), 'hire') : null;
             $employee = $db->prepare("SELECT id FROM users WHERE id = :id AND role = 'employee'");
             $employee->execute(['id' => (int) $target]);
             if (!$employee->fetch()) {
                 hr_fail('Employee not found.', 404);
             }
+            try {
+                $emailUpdate = $db->prepare("UPDATE users SET email = :email WHERE id = :id AND role = 'employee'");
+                $emailUpdate->execute(['email' => $email, 'id' => (int) $target]);
+            } catch (PDOException $exception) {
+                if ((string) $exception->getCode() === '23000') {
+                    hr_fail('That email address is already assigned to another account.', 409);
+                }
+                throw $exception;
+            }
             $statement = $db->prepare('INSERT INTO employee_profiles (user_id, employee_code, first_name, last_name, department, job_title, phone, hire_date) VALUES (:uid, :employee_code, :first_name, :last_name, :department, :job_title, :phone, :hire_date) ON DUPLICATE KEY UPDATE employee_code = VALUES(employee_code), first_name = VALUES(first_name), last_name = VALUES(last_name), department = VALUES(department), job_title = VALUES(job_title), phone = VALUES(phone), hire_date = VALUES(hire_date)');
             $statement->execute(['uid' => (int) $target] + $fields + ['hire_date' => $hireDate]);
             hr_audit($db, $uid, 'employee_profile_saved', 'employee_profile', null, (int) $target, 'Employee profile updated');
             $db->commit();
             portal_json(['ok' => true]);
+
+        case 'employee_disable':
+            hr_admin($user);
+            $target = filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT);
+            if ($target === false || $target === null || $target < 1) {
+                hr_fail('Invalid employee.', 422);
+            }
+            $disable = $db->prepare("UPDATE users SET status = 'disabled', auth_version = auth_version + 1 WHERE id = :id AND role = 'employee' AND status = 'active'");
+            $disable->execute(['id' => (int) $target]);
+            if ($disable->rowCount() !== 1) {
+                hr_fail('Active employee account not found.', 404);
+            }
+            hr_audit($db, $uid, 'employee_access_disabled', 'employee_account', (int) $target, (int) $target, 'Employee portal access disabled; HR records retained');
+            $db->commit();
+            portal_json(['ok' => true, 'message' => 'Employee access disabled. HR records have been retained.']);
     }
 } catch (Throwable $exception) {
     if (isset($db) && $db instanceof PDO && $db->inTransaction()) {
