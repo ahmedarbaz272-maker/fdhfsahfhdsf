@@ -93,6 +93,9 @@ function hr_normalize_input(array $input, string $action): array
         'announcement_save' => ['published_at' => 'publishAt', 'expires_at' => 'expiresAt'],
         'event_save' => ['starts_at' => 'eventAt', 'ends_at' => 'endsAt'],
         'profile_save' => ['user_id' => 'userId', 'first_name' => 'firstName', 'last_name' => 'lastName', 'job_title' => 'jobTitle', 'hire_date' => 'hireDate'],
+        'employee_disable' => ['user_id' => 'userId'],
+        'employee_remove' => ['user_id' => 'userId'],
+        'employee_restore' => ['user_id' => 'userId'],
     ];
     foreach ($aliases[$action] ?? [] as $target => $source) {
         if (!array_key_exists($target, $input) && array_key_exists($source, $input)) {
@@ -125,7 +128,9 @@ try {
         }
 
         $employees = $isAdmin ? hr_rows($db,
-            "SELECT u.id, u.email, u.role, u.status, p.employee_code, p.first_name, p.last_name, p.department, p.job_title, p.phone, p.hire_date FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.role = 'employee' ORDER BY (u.status = 'active') DESC, p.last_name, p.first_name, u.email") : [];
+            "SELECT u.id, u.email, u.role, u.status, p.employee_code, p.first_name, p.last_name, p.department, p.job_title, p.phone, p.hire_date FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.role = 'employee' AND u.status IN ('active', 'pending') ORDER BY (u.status = 'active') DESC, p.last_name, p.first_name, u.email") : [];
+        $removedEmployees = $isAdmin ? hr_rows($db,
+            "SELECT u.id, u.email, u.role, u.status, p.employee_code, p.first_name, p.last_name, p.department, p.job_title, p.phone, p.hire_date FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.role = 'employee' AND u.status = 'disabled' ORDER BY p.last_name, p.first_name, u.email") : [];
 
         $whereAttendance = $isAdmin ? '' : ' WHERE a.user_id = ?';
         $whereLeaves = $isAdmin ? '' : ' WHERE l.user_id = ?';
@@ -221,6 +226,7 @@ try {
             'stats' => $stats,
             'profile' => $profile,
             'employees' => $employees,
+            'removedEmployees' => $removedEmployees,
             'attendance' => $attendance,
             'todayAttendance' => $todayAttendance,
             'leaves' => $leaves,
@@ -235,7 +241,7 @@ try {
     portal_method('POST');
     portal_require_csrf();
     $input = portal_input();
-    $action = hr_enum($input, 'action', ['clock_in', 'clock_out', 'leave_create', 'leave_decide', 'performance_save', 'performance_ack', 'announcement_save', 'event_save', 'document_save', 'profile_save', 'employee_disable']);
+    $action = hr_enum($input, 'action', ['clock_in', 'clock_out', 'leave_create', 'leave_decide', 'performance_save', 'performance_ack', 'announcement_save', 'event_save', 'document_save', 'profile_save', 'employee_disable', 'employee_remove', 'employee_restore']);
     $input = hr_normalize_input($input, $action);
     $db->beginTransaction();
 
@@ -513,6 +519,7 @@ try {
             portal_json(['ok' => true]);
 
         case 'employee_disable':
+        case 'employee_remove':
             hr_admin($user);
             $target = filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT);
             if ($target === false || $target === null || $target < 1) {
@@ -521,11 +528,28 @@ try {
             $disable = $db->prepare("UPDATE users SET status = 'disabled', auth_version = auth_version + 1 WHERE id = :id AND role = 'employee' AND status IN ('active', 'pending')");
             $disable->execute(['id' => (int) $target]);
             if ($disable->rowCount() !== 1) {
-                hr_fail('Active employee account not found.', 404);
+                hr_fail('Employee account was not found in the active or pending list.', 404);
             }
-            hr_audit($db, $uid, 'employee_access_disabled', 'employee_account', (int) $target, (int) $target, 'Employee portal access disabled; HR records retained');
+            $invalidateLinks = $db->prepare('UPDATE account_tokens SET used_at = UTC_TIMESTAMP() WHERE user_id = :id AND used_at IS NULL');
+            $invalidateLinks->execute(['id' => (int) $target]);
+            hr_audit($db, $uid, 'employee_removed_from_directory', 'employee_account', (int) $target, (int) $target, 'Employee removed from the active directory; access disabled and HR records retained');
             $db->commit();
-            portal_json(['ok' => true, 'message' => 'Employee access disabled. HR records have been retained.']);
+            portal_json(['ok' => true, 'message' => 'Employee removed from the directory. HR records have been retained.']);
+
+        case 'employee_restore':
+            hr_admin($user);
+            $target = filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT);
+            if ($target === false || $target === null || $target < 1) {
+                hr_fail('Invalid employee.', 422);
+            }
+            $restore = $db->prepare("UPDATE users SET status = CASE WHEN password_hash IS NOT NULL AND email_verified_at IS NOT NULL THEN 'active' ELSE 'pending' END, auth_version = auth_version + 1 WHERE id = :id AND role = 'employee' AND status = 'disabled'");
+            $restore->execute(['id' => (int) $target]);
+            if ($restore->rowCount() !== 1) {
+                hr_fail('Removed employee account was not found.', 404);
+            }
+            hr_audit($db, $uid, 'employee_restored_to_directory', 'employee_account', (int) $target, (int) $target, 'Employee restored to directory; HR records retained');
+            $db->commit();
+            portal_json(['ok' => true, 'message' => 'Employee restored to the directory.']);
     }
 } catch (Throwable $exception) {
     if (isset($db) && $db instanceof PDO && $db->inTransaction()) {

@@ -221,7 +221,7 @@
         { label: 'ID', value: x => val(x, ['id', 'userId', 'user_id']) }, { label: 'Name', value: displayName }, { label: 'Department', value: x => val(x, ['department']) },
         { label: 'Job title', value: x => val(x, ['jobTitle', 'job_title']) }, { label: 'Email', value: x => val(x, ['email']) }, { label: 'Access', value: x => val(x, ['status']) },
       ], 'No employees found.', 'Search name, ID, department');
-      const controls = panel('Employee actions', 'Edit a profile or disable portal access. Disabling prevents future sign-ins and invalidates current sessions; it does not delete employee or HR history.');
+      const controls = panel('Employee actions', 'Edit employee details or remove an account from the employee directory. Removal blocks sign-in but keeps HR records.');
       if (!employees.length) controls.append(el('p', 'No employee accounts found.', 'hr-empty'));
       employees.forEach(employee => {
         const item = el('article', null, 'hr-item');
@@ -244,18 +244,36 @@
         });
         actions.append(edit);
         if (employee.status === 'active' || employee.status === 'pending') {
-          const disable = el('button', 'Disable access', 'hr-button'); disable.type = 'button';
-          disable.addEventListener('click', async () => {
-            const pendingNote = employee.status === 'pending' ? ' This will also invalidate any outstanding activation link.' : '';
-            if (!window.confirm(`Disable portal access for ${displayName(employee)} (${employee.email})? Their attendance, leave, performance, documents, and audit history will be retained.${pendingNote}`)) return;
-            disable.disabled = true;
-            try { await sendJson('api/hr.php', { action: 'employee_disable', userId: employee.id }); await HRDashboard.refresh(); }
-            catch (error) { disable.disabled = false; window.alert(error.message || 'Employee access could not be disabled.'); }
-          }); actions.append(disable);
+          const remove = el('button', 'Remove from list', 'hr-button'); remove.type = 'button';
+          remove.addEventListener('click', async () => {
+            const pendingNote = employee.status === 'pending' ? ' Any outstanding activation link will also stop working.' : '';
+            if (!window.confirm(`Remove ${displayName(employee)} (${employee.email}) from the employee list? They will lose portal access, but their attendance, leave, performance, documents, and audit history will be kept. You can restore the account later.${pendingNote}`)) return;
+            remove.disabled = true;
+            try { await sendJson('api/hr.php', { action: 'employee_remove', userId: employee.id }); await HRDashboard.refresh(); }
+            catch (error) { remove.disabled = false; window.alert(error.message || 'Employee could not be removed from the list.'); }
+          }); actions.append(remove);
         }
         item.append(actions); controls.append(item);
       });
-      content.append(controls); return;
+      content.append(controls);
+      const removedEmployees = arr(data.removedEmployees);
+      const removedSection = el('details', null, 'hr-panel hr-removed-employees');
+      removedSection.append(el('summary', `Removed employees (${removedEmployees.length})`));
+      removedSection.append(el('p', 'These accounts are hidden from the employee directory and cannot sign in. Their HR records remain preserved.', 'hr-muted'));
+      if (!removedEmployees.length) removedSection.append(el('p', 'No employees have been removed.', 'hr-empty'));
+      removedEmployees.forEach(employee => {
+        const item = el('article', null, 'hr-item');
+        item.append(el('h4', `${displayName(employee)} · ${val(employee, ['email'])}`));
+        const restore = el('button', 'Restore to employee list', 'hr-button'); restore.type = 'button';
+        restore.addEventListener('click', async () => {
+          if (!window.confirm(`Restore ${displayName(employee)} (${employee.email}) to the employee list? Previously active accounts return as active. Accounts that had not completed activation return as pending and need a new activation link.`)) return;
+          restore.disabled = true;
+          try { await sendJson('api/hr.php', { action: 'employee_restore', userId: employee.id }); await HRDashboard.refresh(); }
+          catch (error) { restore.disabled = false; window.alert(error.message || 'Employee could not be restored.'); }
+        });
+        item.append(restore); removedSection.append(item);
+      });
+      content.append(removedSection); return;
     }
     if (currentPage === 'attendance' || currentPage === 'my-attendance') {
       if (!admin) addClock(content);
