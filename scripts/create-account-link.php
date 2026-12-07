@@ -24,9 +24,13 @@ $basePath = is_array($parts) ? rtrim((string) ($parts['path'] ?? ''), '/') : '';
 if (!is_array($parts) || empty($parts['host']) || (($parts['scheme'] ?? '') !== 'https' && !$isLocalhost)
     || ($basePath !== '' && !preg_match('#^/(?:[A-Za-z0-9._~-]+/)*[A-Za-z0-9._~-]*$#', $basePath))
     || preg_match('~(?:^|/)\.\.(?:/|$)~', $basePath)
-    || isset($parts['query']) || isset($parts['fragment'])) {
+    || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
     fwrite(STDERR, "Pass a valid HTTPS base URL (except localhost), with no query or fragment.\n");
     exit(2);
+}
+$origin = $parts['scheme'] . '://' . $parts['host'];
+if (isset($parts['port'])) {
+    $origin .= ':' . $parts['port'];
 }
 
 try {
@@ -40,7 +44,7 @@ try {
     }
 
     $path = portal_issue_account_link($pdo, (int) $user['id'], $basePath);
-    $link = $baseUrl . $path;
+    $link = $origin . $path;
     fwrite(STDOUT, "Account: {$user['email']} ({$user['role']}, {$user['status']})\n");
     fwrite(STDOUT, "One-time private link (expires in 24 hours; send only to the account holder):\n{$link}\n");
 } catch (Throwable $exception) {
