@@ -99,7 +99,7 @@
   }
   function documentLibrary(parent) {
     const admin = roleAdmin(); const rows = arr(data.documents);
-    const section = panel(admin ? 'Shared documents' : 'My document library', 'Search titles or descriptions and narrow the library by category.');
+    const section = panel(admin ? 'Company documents' : 'My document library', admin ? 'Search titles or descriptions, filter by category, and see which employee-specific links are assigned privately.' : 'Search titles or descriptions and narrow the library by category.');
     const controls = el('div', null, 'hr-filter-row'); const query = el('input'); query.type = 'search'; query.placeholder = 'Search documents'; query.setAttribute('aria-label', 'Search documents');
     const category = el('select'); category.setAttribute('aria-label', 'Filter by document category');
     [['', 'All categories'], ...Array.from(new Set(rows.map(x => String(x.category || 'Other')))).sort().map(x => [x, x])].forEach(([value, label]) => { const option = el('option', label); option.value = value; category.append(option); });
@@ -107,13 +107,18 @@
     const list = el('div', null, 'hr-document-list');
     const renderList = () => {
       list.replaceChildren(); const term = query.value.trim().toLowerCase();
-      const filtered = rows.filter(item => (!term || [item.title, item.description, item.category].join(' ').toLowerCase().includes(term)) && (!category.value || String(item.category || 'Other') === category.value));
+      const filtered = rows.filter(item => (!term || [item.title, item.description, item.category, item.target_name].join(' ').toLowerCase().includes(term)) && (!category.value || String(item.category || 'Other') === category.value));
       if (!filtered.length) { list.append(el('p', rows.length ? 'No matching documents.' : 'No published documents yet.', 'hr-empty')); return; }
       filtered.forEach(item => {
         const card = el('article', null, 'hr-item'); card.append(el('h4', val(item, ['title'], 'Untitled')));
         const meta = el('p'); meta.append(el('strong', 'Category: '), el('span', val(item, ['category'], 'Other'))); card.append(meta);
         if (item.description) card.append(el('p', item.description));
-        if (admin) { const adminMeta = el('p'); adminMeta.append(el('strong', 'Audience: '), el('span', val(item, ['audience'])) , el('strong', ' · Status: '), el('span', val(item, ['status']))); card.append(adminMeta); }
+        if (admin) {
+          const adminMeta = el('p');
+          const visibility = item.target_user_id ? `One employee — ${val(item, ['target_name'], 'Assigned employee')}` : `Shared with ${val(item, ['audience'])}`;
+          adminMeta.append(el('strong', 'Visibility: '), el('span', visibility), el('strong', ' · Status: '), el('span', val(item, ['status'])));
+          card.append(adminMeta);
+        }
         if (item.url && /^https:\/\//i.test(String(item.url))) { const link = el('a', 'Open document'); link.href = String(item.url); link.target = '_blank'; link.rel = 'noopener noreferrer'; card.append(link); }
         list.append(card);
       });
@@ -308,12 +313,25 @@
     }
     if (currentPage === 'activity' && admin) { activityLog(content); return; }
     if (currentPage === 'documents') {
-      if (admin) addForm(content, 'Share a document link', [
-        { label: 'Existing document ID (leave blank to create)', name: 'id', type: 'number' },
-        { label: 'Title', name: 'title', type: 'text', required: true }, { label: 'Category', name: 'category', type: 'text', required: true },
-        { label: 'HTTPS document URL', name: 'url', type: 'url', required: true }, { label: 'Audience', name: 'audience', options: [['all', 'Everyone'], ['employee', 'Employees'], ['admin', 'Administrators']], required: true },
-        { label: 'Status', name: 'status', options: [['draft', 'Draft'], ['published', 'Published']], required: true },
-      ], 'document_save', 'Save link', 'Document link saved.');
+      if (admin) {
+        const documentForm = addForm(content, 'Share a document link', [
+          { label: 'Existing document ID (leave blank to create)', name: 'id', type: 'number' },
+          { label: 'Title', name: 'title', type: 'text', required: true }, { label: 'Category', name: 'category', type: 'text', required: true },
+          { label: 'HTTPS document URL', name: 'url', type: 'url', required: true },
+          { label: 'Who should see this?', name: 'scope', options: [['', 'Choose a sharing option'], ['all', 'Everyone'], ['employee', 'All employees'], ['admin', 'Administrators'], ['individual', 'One specific employee']], required: true },
+          { label: 'Select employee', name: 'target_user_id', options: [['', 'Choose an active employee'], ...arr(data.employees).map(employee => [String(employee.id), `${displayName(employee)} · ${employee.email}`])] },
+          { label: 'Status', name: 'status', options: [['draft', 'Draft'], ['published', 'Published']], required: true },
+        ], 'document_save', 'Save link', 'Document link saved.');
+        const recipientField = documentForm.target_user_id.closest('.hr-field');
+        const syncRecipientField = () => {
+          const individual = documentForm.scope.value === 'individual';
+          recipientField.hidden = !individual;
+          documentForm.target_user_id.required = individual;
+          if (!individual) documentForm.target_user_id.value = '';
+        };
+        documentForm.scope.addEventListener('change', syncRecipientField);
+        syncRecipientField();
+      }
       documentLibrary(content); return;
     }
   }

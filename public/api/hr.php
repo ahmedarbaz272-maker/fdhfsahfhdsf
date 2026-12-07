@@ -171,14 +171,22 @@ try {
         $events = hr_rows($db,
             "SELECT id, title, description, starts_at, ends_at, location, audience, status, created_at FROM hr_events WHERE audience IN ($placeholders)$published ORDER BY starts_at DESC LIMIT 100",
             $audience);
-        $documents = hr_rows($db,
-            "SELECT id, title, category, url, description, audience, status, created_at FROM hr_documents WHERE audience IN ($placeholders)$published ORDER BY created_at DESC LIMIT 100",
-            $audience);
+        if ($isAdmin) {
+            $documents = hr_rows($db,
+                "SELECT d.id, d.title, d.category, d.url, d.description, d.audience, d.target_user_id, d.status, d.created_at, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.first_name, p.last_name)), ''), u.email, '—') AS target_name FROM hr_documents d LEFT JOIN users u ON u.id = d.target_user_id LEFT JOIN employee_profiles p ON p.user_id = u.id ORDER BY d.created_at DESC LIMIT 100");
+        } else {
+            $documents = hr_rows($db,
+                "SELECT id, title, category, url, description, audience, status, created_at FROM hr_documents WHERE status = 'published' AND ((target_user_id = :uid AND audience = 'employee') OR (target_user_id IS NULL AND audience IN ('all','employee'))) ORDER BY created_at DESC LIMIT 100",
+                ['uid' => $uid]);
+        }
         $activity = $isAdmin ? hr_rows($db,
             "SELECT a.id, a.actor_user_id, a.target_user_id, a.action, a.subject_type, a.subject_id, a.summary, a.created_at, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ap.first_name, ap.last_name)), ''), au.email, 'Former user') AS actor_name, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', tp.first_name, tp.last_name)), ''), tu.email, '—') AS target_name FROM hr_activity_log a LEFT JOIN users au ON au.id = a.actor_user_id LEFT JOIN employee_profiles ap ON ap.user_id = au.id LEFT JOIN users tu ON tu.id = a.target_user_id LEFT JOIN employee_profiles tp ON tp.user_id = tu.id ORDER BY a.created_at DESC, a.id DESC LIMIT 250") : [];
         foreach (['announcements', 'events', 'documents'] as $key) {
             foreach ($$key as &$row) {
                 $row['id'] = (int) $row['id'];
+                if (isset($row['target_user_id'])) {
+                    $row['target_user_id'] = (int) $row['target_user_id'];
+                }
             }
             unset($row);
         }
@@ -420,11 +428,34 @@ try {
                 hr_fail('Document URL must be a valid HTTPS link.', 422);
             }
             $description = hr_text($input, 'description', 1000, false);
-            $audience = hr_enum($input, 'audience', ['all', 'admin', 'employee']);
+            if (array_key_exists('scope', $input)) {
+                $scope = hr_enum($input, 'scope', ['all', 'admin', 'employee', 'individual']);
+                $targetUserId = hr_optional_id($input, 'target_user_id');
+                if ($scope === 'individual' && $targetUserId === null) {
+                    hr_fail('Choose an employee for an individual document.', 422);
+                }
+                if ($scope !== 'individual' && $targetUserId !== null) {
+                    hr_fail('An employee recipient is allowed only for an individual document.', 422);
+                }
+                $audience = $scope === 'individual' ? 'employee' : $scope;
+            } else {
+                $audience = hr_enum($input, 'audience', ['all', 'admin', 'employee']);
+                $targetUserId = hr_optional_id($input, 'target_user_id');
+                if ($targetUserId !== null && $audience !== 'employee') {
+                    hr_fail('An employee recipient is allowed only for employee documents.', 422);
+                }
+            }
+            if ($targetUserId !== null) {
+                $employeeCheck = $db->prepare("SELECT id FROM users WHERE id = :id AND role = 'employee' AND status = 'active' LIMIT 1");
+                $employeeCheck->execute(['id' => $targetUserId]);
+                if (!$employeeCheck->fetchColumn()) {
+                    hr_fail('Choose an active employee account.', 422);
+                }
+            }
             $status = hr_enum($input, 'status', ['draft', 'published']);
             if ($id !== null) {
-                $statement = $db->prepare('UPDATE hr_documents SET title = :title, category = :category, url = :url, description = :description, audience = :audience, status = :status WHERE id = :id');
-                $statement->execute(['title' => $title, 'category' => $category, 'url' => $url, 'description' => $description ?: null, 'audience' => $audience, 'status' => $status, 'id' => (int) $id]);
+                $statement = $db->prepare('UPDATE hr_documents SET title = :title, category = :category, url = :url, description = :description, audience = :audience, target_user_id = :target_user_id, status = :status WHERE id = :id');
+                $statement->execute(['title' => $title, 'category' => $category, 'url' => $url, 'description' => $description ?: null, 'audience' => $audience, 'target_user_id' => $targetUserId, 'status' => $status, 'id' => (int) $id]);
                 if ($statement->rowCount() === 0) {
                     $check = $db->prepare('SELECT id FROM hr_documents WHERE id = :id');
                     $check->execute(['id' => (int) $id]);
@@ -433,11 +464,12 @@ try {
                     }
                 }
             } else {
-                $statement = $db->prepare('INSERT INTO hr_documents (title, category, url, description, audience, status, created_by) VALUES (:title, :category, :url, :description, :audience, :status, :uid)');
-                $statement->execute(['title' => $title, 'category' => $category, 'url' => $url, 'description' => $description ?: null, 'audience' => $audience, 'status' => $status, 'uid' => $uid]);
+                $statement = $db->prepare('INSERT INTO hr_documents (title, category, url, description, audience, target_user_id, status, created_by) VALUES (:title, :category, :url, :description, :audience, :target_user_id, :status, :uid)');
+                $statement->execute(['title' => $title, 'category' => $category, 'url' => $url, 'description' => $description ?: null, 'audience' => $audience, 'target_user_id' => $targetUserId, 'status' => $status, 'uid' => $uid]);
                 $id = (int) $db->lastInsertId();
             }
-            hr_audit($db, $uid, 'document_link_saved', 'document', (int) $id, null, 'Shared document link saved');
+            $summary = $targetUserId === null ? 'Shared document link saved' : 'Document link assigned to an individual employee';
+            hr_audit($db, $uid, 'document_link_saved', 'document', (int) $id, $targetUserId, $summary);
             $db->commit();
             portal_json(['ok' => true, 'id' => (int) $id]);
 
