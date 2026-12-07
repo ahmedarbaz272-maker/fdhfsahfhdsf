@@ -70,6 +70,12 @@ function hr_rows(PDO $db, string $sql, array $params = []): array
     return $statement->fetchAll();
 }
 
+function hr_audit(PDO $db, int $actorId, string $action, string $subjectType, ?int $subjectId, ?int $targetUserId, string $summary): void
+{
+    $statement = $db->prepare('INSERT INTO hr_activity_log (actor_user_id, target_user_id, action, subject_type, subject_id, summary, created_at) VALUES (:actor, :target, :action, :subject_type, :subject_id, :summary, UTC_TIMESTAMP())');
+    $statement->execute(['actor' => $actorId, 'target' => $targetUserId, 'action' => $action, 'subject_type' => $subjectType, 'subject_id' => $subjectId, 'summary' => $summary]);
+}
+
 function hr_admin(array $user): void
 {
     if (($user['role'] ?? '') !== 'admin') {
@@ -168,12 +174,22 @@ try {
         $documents = hr_rows($db,
             "SELECT id, title, category, url, description, audience, status, created_at FROM hr_documents WHERE audience IN ($placeholders)$published ORDER BY created_at DESC LIMIT 100",
             $audience);
+        $activity = $isAdmin ? hr_rows($db,
+            "SELECT a.id, a.actor_user_id, a.target_user_id, a.action, a.subject_type, a.subject_id, a.summary, a.created_at, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ap.first_name, ap.last_name)), ''), au.email, 'Former user') AS actor_name, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', tp.first_name, tp.last_name)), ''), tu.email, '—') AS target_name FROM hr_activity_log a LEFT JOIN users au ON au.id = a.actor_user_id LEFT JOIN employee_profiles ap ON ap.user_id = au.id LEFT JOIN users tu ON tu.id = a.target_user_id LEFT JOIN employee_profiles tp ON tp.user_id = tu.id ORDER BY a.created_at DESC, a.id DESC LIMIT 250") : [];
         foreach (['announcements', 'events', 'documents'] as $key) {
             foreach ($$key as &$row) {
                 $row['id'] = (int) $row['id'];
             }
             unset($row);
         }
+        foreach ($activity as &$row) {
+            foreach (['id', 'actor_user_id', 'target_user_id', 'subject_id'] as $number) {
+                if (isset($row[$number])) {
+                    $row[$number] = (int) $row[$number];
+                }
+            }
+        }
+        unset($row);
 
         if ($isAdmin) {
             $attendanceTodayCount = (int) $db->query('SELECT COUNT(*) FROM hr_attendance WHERE work_day = UTC_DATE()')->fetchColumn();
@@ -187,6 +203,9 @@ try {
             'attendanceToday' => $attendanceTodayCount,
             'pendingLeaves' => $isAdmin ? (int) $db->query("SELECT COUNT(*) FROM hr_leaves WHERE status = 'pending'")->fetchColumn() : count(array_filter($leaves, static fn(array $row): bool => $row['status'] === 'pending')),
             'reports' => count($performance),
+            'documents' => count(array_filter($documents, static fn(array $row): bool => ($row['status'] ?? '') === 'published')),
+            'notices' => count(array_filter($announcements, static fn(array $row): bool => ($row['status'] ?? '') === 'published')),
+            'upcomingEvents' => count(array_filter($events, static fn(array $row): bool => ($row['status'] ?? '') === 'published' && ($row['starts_at'] ?? '') >= gmdate('Y-m-d H:i:s'))),
         ];
 
         portal_json([
@@ -201,6 +220,7 @@ try {
             'announcements' => $announcements,
             'events' => $events,
             'documents' => $documents,
+            'activity' => $activity,
         ]);
     }
 
@@ -209,6 +229,7 @@ try {
     $input = portal_input();
     $action = hr_enum($input, 'action', ['clock_in', 'clock_out', 'leave_create', 'leave_decide', 'performance_save', 'performance_ack', 'announcement_save', 'event_save', 'document_save', 'profile_save']);
     $input = hr_normalize_input($input, $action);
+    $db->beginTransaction();
 
     switch ($action) {
         case 'clock_in':
@@ -221,14 +242,22 @@ try {
                 }
                 throw $exception;
             }
-            portal_json(['ok' => true, 'id' => (int) $db->lastInsertId()], 201);
+            $recordId = (int) $db->lastInsertId();
+            hr_audit($db, $uid, 'attendance_check_in', 'attendance', $recordId, $uid, 'Attendance check-in recorded');
+            $db->commit();
+            portal_json(['ok' => true, 'id' => $recordId], 201);
 
         case 'clock_out':
+            $attendanceLookup = $db->prepare('SELECT id FROM hr_attendance WHERE user_id = :uid AND work_day = UTC_DATE() AND check_out_at IS NULL LIMIT 1');
+            $attendanceLookup->execute(['uid' => $uid]);
+            $attendanceId = $attendanceLookup->fetchColumn();
             $statement = $db->prepare('UPDATE hr_attendance SET check_out_at = UTC_TIMESTAMP() WHERE user_id = :uid AND work_day = UTC_DATE() AND check_out_at IS NULL LIMIT 1');
             $statement->execute(['uid' => $uid]);
             if ($statement->rowCount() !== 1) {
                 hr_fail('No open check-in was found for today.', 409);
             }
+            hr_audit($db, $uid, 'attendance_check_out', 'attendance', $attendanceId ? (int) $attendanceId : null, $uid, 'Attendance check-out recorded');
+            $db->commit();
             portal_json(['ok' => true]);
 
         case 'leave_create':
@@ -241,13 +270,22 @@ try {
             $reason = hr_text($input, 'reason', 1000);
             $statement = $db->prepare('INSERT INTO hr_leaves (user_id, leave_type, start_date, end_date, reason) VALUES (:uid, :type, :start, :end, :reason)');
             $statement->execute(['uid' => $uid, 'type' => $type, 'start' => $start, 'end' => $end, 'reason' => $reason]);
-            portal_json(['ok' => true, 'id' => (int) $db->lastInsertId()], 201);
+            $leaveId = (int) $db->lastInsertId();
+            hr_audit($db, $uid, 'leave_submitted', 'leave', $leaveId, $uid, 'Leave request submitted');
+            $db->commit();
+            portal_json(['ok' => true, 'id' => $leaveId], 201);
 
         case 'leave_decide':
             hr_admin($user);
             $id = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT);
             if ($id === false || $id === null || $id < 1) {
                 hr_fail('Invalid leave request.', 422);
+            }
+            $targetLookup = $db->prepare("SELECT user_id FROM hr_leaves WHERE id = :id AND status = 'pending'");
+            $targetLookup->execute(['id' => (int) $id]);
+            $targetUserId = $targetLookup->fetchColumn();
+            if ($targetUserId === false) {
+                hr_fail('Pending leave request not found.', 404);
             }
             $status = hr_enum($input, 'status', ['approved', 'rejected']);
             $note = hr_text($input, 'decision_note', 1000, false);
@@ -256,6 +294,8 @@ try {
             if ($statement->rowCount() !== 1) {
                 hr_fail('Pending leave request not found.', 404);
             }
+            hr_audit($db, $uid, 'leave_' . $status, 'leave', (int) $id, (int) $targetUserId, 'Leave request ' . $status);
+            $db->commit();
             portal_json(['ok' => true]);
 
         case 'performance_save':
@@ -286,6 +326,10 @@ try {
             }
             $statement = $db->prepare('INSERT INTO hr_performance_reports (user_id, report_month, rating, summary, goals, manager_comments, created_by) VALUES (:user, :month, :rating, :summary, :goals, :comments, :admin) ON DUPLICATE KEY UPDATE rating = VALUES(rating), summary = VALUES(summary), goals = VALUES(goals), manager_comments = VALUES(manager_comments), created_by = VALUES(created_by), acknowledged_at = NULL');
             $statement->execute(['user' => (int) $target, 'month' => $month, 'rating' => (int) $rating, 'summary' => $summary, 'goals' => $goals, 'comments' => $comments, 'admin' => $uid]);
+            $reportLookup = $db->prepare('SELECT id FROM hr_performance_reports WHERE user_id = :user AND report_month = :month');
+            $reportLookup->execute(['user' => (int) $target, 'month' => $month]);
+            hr_audit($db, $uid, 'performance_report_saved', 'performance_report', (int) $reportLookup->fetchColumn(), (int) $target, 'Monthly performance report saved');
+            $db->commit();
             portal_json(['ok' => true]);
 
         case 'performance_ack':
@@ -298,6 +342,8 @@ try {
             if ($statement->rowCount() !== 1) {
                 hr_fail('Your unacknowledged report was not found.', 404);
             }
+            hr_audit($db, $uid, 'performance_acknowledged', 'performance_report', (int) $id, $uid, 'Monthly report receipt acknowledged');
+            $db->commit();
             portal_json(['ok' => true]);
 
         case 'announcement_save':
@@ -327,6 +373,8 @@ try {
                 $statement->execute(['title' => $title, 'body' => $body, 'audience' => $audience, 'status' => $status, 'published' => $publishedAt, 'expires' => $expiresAt, 'uid' => $uid]);
                 $id = (int) $db->lastInsertId();
             }
+            hr_audit($db, $uid, 'announcement_saved', 'announcement', (int) $id, null, 'Notice saved');
+            $db->commit();
             portal_json(['ok' => true, 'id' => (int) $id]);
 
         case 'event_save':
@@ -357,6 +405,8 @@ try {
                 $statement->execute(['title' => $title, 'description' => $description, 'starts' => $starts, 'ends' => $ends, 'location' => $location ?: null, 'audience' => $audience, 'status' => $status, 'uid' => $uid]);
                 $id = (int) $db->lastInsertId();
             }
+            hr_audit($db, $uid, 'event_saved', 'event', (int) $id, null, 'Company event saved');
+            $db->commit();
             portal_json(['ok' => true, 'id' => (int) $id]);
 
         case 'document_save':
@@ -387,6 +437,8 @@ try {
                 $statement->execute(['title' => $title, 'category' => $category, 'url' => $url, 'description' => $description ?: null, 'audience' => $audience, 'status' => $status, 'uid' => $uid]);
                 $id = (int) $db->lastInsertId();
             }
+            hr_audit($db, $uid, 'document_link_saved', 'document', (int) $id, null, 'Shared document link saved');
+            $db->commit();
             portal_json(['ok' => true, 'id' => (int) $id]);
 
         case 'profile_save':
@@ -411,9 +463,14 @@ try {
             }
             $statement = $db->prepare('INSERT INTO employee_profiles (user_id, employee_code, first_name, last_name, department, job_title, phone, hire_date) VALUES (:uid, :employee_code, :first_name, :last_name, :department, :job_title, :phone, :hire_date) ON DUPLICATE KEY UPDATE employee_code = VALUES(employee_code), first_name = VALUES(first_name), last_name = VALUES(last_name), department = VALUES(department), job_title = VALUES(job_title), phone = VALUES(phone), hire_date = VALUES(hire_date)');
             $statement->execute(['uid' => (int) $target] + $fields + ['hire_date' => $hireDate]);
+            hr_audit($db, $uid, 'employee_profile_saved', 'employee_profile', null, (int) $target, 'Employee profile updated');
+            $db->commit();
             portal_json(['ok' => true]);
     }
 } catch (Throwable $exception) {
+    if (isset($db) && $db instanceof PDO && $db->inTransaction()) {
+        $db->rollBack();
+    }
     portal_log_error($exception);
     portal_json(['error' => 'The portal could not complete this request.'], 500);
 }

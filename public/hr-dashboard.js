@@ -2,19 +2,19 @@
   'use strict';
 
   const ADMIN_PAGES = [
-    ['overview', 'Overview'], ['employees', 'Employees'], ['attendance', 'Attendance'],
+    ['overview', 'Overview'], ['employees', 'Employees'], ['activity', 'Activity log'], ['attendance', 'Attendance'],
     ['leaves', 'Leave'], ['performance', 'Performance'], ['announcements', 'Notices'],
     ['events', 'Events'], ['documents', 'Documents'],
   ];
   const EMPLOYEE_PAGES = [
     ['overview', 'Overview'], ['profile', 'My Profile'], ['my-attendance', 'My Attendance'],
     ['leaves', 'Leave'], ['my-performance', 'My Performance'], ['announcements', 'Notices'],
-    ['events', 'Events'], ['documents', 'Documents'],
+    ['events', 'Events'], ['documents', 'My documents'],
   ];
   const TITLES = {
     overview: 'Overview', employees: 'Employees', attendance: 'Attendance', leaves: 'Leave',
     performance: 'Performance', announcements: 'Notices', events: 'Events', documents: 'Documents',
-    profile: 'My Profile', 'my-attendance': 'My Attendance', 'my-performance': 'My Performance',
+    profile: 'My Profile', 'my-attendance': 'My Attendance', 'my-performance': 'My Performance', activity: 'Activity log',
   };
   let root, activeUser, csrf, sendJson, data = {}, currentPage = 'overview', loadError = '';
 
@@ -73,21 +73,81 @@
     if (description) section.append(el('p', description, 'hr-muted'));
     return section;
   }
-  function table(parent, title, rows, columns, empty) {
+  function table(parent, title, rows, columns, empty, searchPlaceholder) {
     const section = panel(title);
-    if (!rows.length) { section.append(el('p', empty || 'Nothing to show yet.', 'hr-empty')); parent.append(section); return; }
     const scroller = el('div', null, 'hr-table-scroll'); const tableEl = el('table');
     const thead = el('thead'), tr = el('tr'); columns.forEach(c => { const th = el('th', c.label); th.scope = 'col'; tr.append(th); });
     thead.append(tr); tableEl.append(thead); const tbody = el('tbody');
-    rows.forEach(item => {
-      const row = el('tr'); columns.forEach(c => {
-        const cell = el('td'); const value = c.value(item);
-        if (c.link && value && /^https:\/\//i.test(String(value))) { const a = el('a', c.text ? c.text(item) : value); a.href = String(value); a.rel = 'noopener noreferrer'; a.target = '_blank'; cell.append(a); }
-        else cell.textContent = value === undefined || value === null || value === '' ? '—' : String(value);
-        row.append(cell);
-      }); tbody.append(row);
+    const renderRows = query => {
+      tbody.replaceChildren();
+      const filtered = rows.filter(item => !query || columns.map(c => c.value(item)).join(' ').toLowerCase().includes(query));
+      if (!filtered.length) { const row = el('tr'), cell = el('td', rows.length ? 'No matching records.' : (empty || 'Nothing to show yet.')); cell.colSpan = columns.length; row.append(cell); tbody.append(row); return; }
+      filtered.forEach(item => {
+        const row = el('tr'); columns.forEach(c => {
+          const cell = el('td'); const value = c.value(item);
+          if (c.link && value && /^https:\/\//i.test(String(value))) { const a = el('a', c.text ? c.text(item) : value); a.href = String(value); a.rel = 'noopener noreferrer'; a.target = '_blank'; cell.append(a); }
+          else cell.textContent = value === undefined || value === null || value === '' ? '—' : String(value);
+          row.append(cell);
+        }); tbody.append(row);
+      });
+    };
+    if (searchPlaceholder) {
+      const tools = el('div', null, 'hr-filter-row'); const input = el('input'); input.type = 'search'; input.placeholder = searchPlaceholder; input.setAttribute('aria-label', searchPlaceholder);
+      input.addEventListener('input', () => renderRows(input.value.trim().toLowerCase())); tools.append(input); section.append(tools);
+    }
+    renderRows(''); tableEl.append(tbody); scroller.append(tableEl); section.append(scroller); parent.append(section);
+  }
+  function documentLibrary(parent) {
+    const admin = roleAdmin(); const rows = arr(data.documents);
+    const section = panel(admin ? 'Shared documents' : 'My document library', 'Search titles or descriptions and narrow the library by category.');
+    const controls = el('div', null, 'hr-filter-row'); const query = el('input'); query.type = 'search'; query.placeholder = 'Search documents'; query.setAttribute('aria-label', 'Search documents');
+    const category = el('select'); category.setAttribute('aria-label', 'Filter by document category');
+    [['', 'All categories'], ...Array.from(new Set(rows.map(x => String(x.category || 'Other')))).sort().map(x => [x, x])].forEach(([value, label]) => { const option = el('option', label); option.value = value; category.append(option); });
+    controls.append(query, category); section.append(controls);
+    const list = el('div', null, 'hr-document-list');
+    const renderList = () => {
+      list.replaceChildren(); const term = query.value.trim().toLowerCase();
+      const filtered = rows.filter(item => (!term || [item.title, item.description, item.category].join(' ').toLowerCase().includes(term)) && (!category.value || String(item.category || 'Other') === category.value));
+      if (!filtered.length) { list.append(el('p', rows.length ? 'No matching documents.' : 'No published documents yet.', 'hr-empty')); return; }
+      filtered.forEach(item => {
+        const card = el('article', null, 'hr-item'); card.append(el('h4', val(item, ['title'], 'Untitled')));
+        const meta = el('p'); meta.append(el('strong', 'Category: '), el('span', val(item, ['category'], 'Other'))); card.append(meta);
+        if (item.description) card.append(el('p', item.description));
+        if (admin) { const adminMeta = el('p'); adminMeta.append(el('strong', 'Audience: '), el('span', val(item, ['audience'])) , el('strong', ' · Status: '), el('span', val(item, ['status']))); card.append(adminMeta); }
+        if (item.url && /^https:\/\//i.test(String(item.url))) { const link = el('a', 'Open document'); link.href = String(item.url); link.target = '_blank'; link.rel = 'noopener noreferrer'; card.append(link); }
+        list.append(card);
+      });
+    };
+    query.addEventListener('input', renderList); category.addEventListener('change', renderList); renderList(); section.append(list); parent.append(section);
+  }
+  function activityLog(parent) {
+    const rows = arr(data.activity); const section = panel('Recent activity', 'Sensitive HR actions are recorded with an actor and UTC timestamp. The feed shows at most 250 recent entries; export follows the current search. It contains action metadata, not leave reasons or review text.');
+    const controls = el('div', null, 'hr-filter-row'); const input = el('input'); input.type = 'search'; input.placeholder = 'Search activity'; input.setAttribute('aria-label', 'Search activity');
+    const exportButton = el('button', 'Export visible (latest 250)', 'hr-button'); exportButton.type = 'button';
+    controls.append(input, exportButton); section.append(controls);
+    const columns = [
+      { label: 'When (UTC)', value: x => val(x, ['created_at']) }, { label: 'Actor', value: x => val(x, ['actor_name']) },
+      { label: 'Action', value: x => val(x, ['action']) }, { label: 'Record', value: x => `${val(x, ['subject_type'])}${x.subject_id ? ' #' + x.subject_id : ''}` },
+      { label: 'Employee', value: x => val(x, ['target_name'], '—') }, { label: 'Summary', value: x => val(x, ['summary']) },
+    ];
+    const scroller = el('div', null, 'hr-table-scroll'), tableEl = el('table'), thead = el('thead'), tr = el('tr'), tbody = el('tbody');
+    columns.forEach(c => { const th = el('th', c.label); th.scope = 'col'; tr.append(th); }); thead.append(tr); tableEl.append(thead, tbody); scroller.append(tableEl); section.append(scroller);
+    let visible = rows;
+    const draw = () => {
+      const term = input.value.trim().toLowerCase(); visible = rows.filter(row => !term || columns.map(c => c.value(row)).join(' ').toLowerCase().includes(term)); tbody.replaceChildren();
+      if (!visible.length) { const row = el('tr'), cell = el('td', rows.length ? 'No matching activity.' : 'No activity has been recorded yet.'); cell.colSpan = columns.length; row.append(cell); tbody.append(row); return; }
+      visible.forEach(item => { const row = el('tr'); columns.forEach(c => row.append(el('td', c.value(item)))); tbody.append(row); });
+    };
+    input.addEventListener('input', draw); draw();
+    exportButton.addEventListener('click', () => {
+      const quote = value => {
+        const text = String(value ?? ''); const safe = /^[\u0000-\u0020]*[=+\-@]/.test(text) ? "'" + text : text;
+        return '"' + safe.replaceAll('"', '""') + '"';
+      };
+      const csv = [columns.map(c => quote(c.label)).join(','), ...visible.map(item => columns.map(c => quote(c.value(item))).join(','))].join('\r\n');
+      const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })); const link = el('a'); link.href = url; link.download = 'aurakare-activity-log.csv'; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
-    tableEl.append(tbody); scroller.append(tableEl); section.append(scroller); parent.append(section);
+    parent.append(section);
   }
   function cards(parent, title, rows, fields, empty) {
     const section = panel(title);
@@ -128,10 +188,20 @@
       Object.keys(stats).slice(0, 6).forEach(key => { const item = el('div', null, 'hr-stat'); item.append(el('span', key.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')), el('strong', stats[key] == null ? '—' : stats[key])); statsBox.append(item); });
       if (!statsBox.childNodes.length) statsBox.append(el('p', 'Your dashboard is ready.', 'hr-empty'));
       summary.append(statsBox); content.append(summary);
-      if (!admin) { addClock(content); cards(content, 'Latest notices', arr(data.announcements).slice(0, 3), [['Published', ['publishAt', 'publish_at', 'createdAt']]]); }
+      if (!admin) {
+        addClock(content); cards(content, 'Latest notices', arr(data.announcements).slice(0, 3), [['Published', ['publishAt', 'publish_at', 'createdAt']]]);
+      } else {
+        table(content, 'Latest activity', arr(data.activity).slice(0, 5), [
+          { label: 'When (UTC)', value: x => val(x, ['created_at']) }, { label: 'Actor', value: x => val(x, ['actor_name']) },
+          { label: 'Action', value: x => val(x, ['action']) }, { label: 'Summary', value: x => val(x, ['summary']) },
+        ], 'No activity has been recorded yet.');
+      }
       return;
     }
     if (currentPage === 'employees') {
+      const addEmployee = el('button', 'Add employee', 'hr-button'); addEmployee.type = 'button';
+      addEmployee.addEventListener('click', () => { const tools = document.querySelector('#admin-tools'); if (tools) { tools.open = true; tools.scrollIntoView({ behavior: 'smooth', block: 'center' }); document.querySelector('#invite-email')?.focus({ preventScroll: true }); } });
+      content.append(addEmployee);
       addForm(content, 'Update employee profile', [
         { label: 'Employee', name: 'userId', options: arr(data.employees).map(x => [String(val(x, ['id', 'userId', 'user_id'], '')), `${displayName(x)} · ${val(x, ['email'], '')}`]), required: true },
         { label: 'Employee code', name: 'employee_code', type: 'text' },
@@ -142,7 +212,7 @@
       table(content, 'Employee directory', arr(data.employees), [
         { label: 'ID', value: x => val(x, ['id', 'userId', 'user_id']) }, { label: 'Name', value: displayName }, { label: 'Department', value: x => val(x, ['department']) },
         { label: 'Job title', value: x => val(x, ['jobTitle', 'job_title']) }, { label: 'Email', value: x => val(x, ['email']) },
-      ], 'No employees found.'); return;
+      ], 'No employees found.', 'Search name, ID, department'); return;
     }
     if (currentPage === 'attendance' || currentPage === 'my-attendance') {
       if (!admin) addClock(content);
@@ -236,6 +306,7 @@
       if (admin) eventFields.unshift(['Record ID', ['id']]);
       cards(content, admin ? 'Events' : 'Published events', arr(data.events), eventFields, 'No published events.'); return;
     }
+    if (currentPage === 'activity' && admin) { activityLog(content); return; }
     if (currentPage === 'documents') {
       if (admin) addForm(content, 'Share a document link', [
         { label: 'Existing document ID (leave blank to create)', name: 'id', type: 'number' },
@@ -243,9 +314,7 @@
         { label: 'HTTPS document URL', name: 'url', type: 'url', required: true }, { label: 'Audience', name: 'audience', options: [['all', 'Everyone'], ['employee', 'Employees'], ['admin', 'Administrators']], required: true },
         { label: 'Status', name: 'status', options: [['draft', 'Draft'], ['published', 'Published']], required: true },
       ], 'document_save', 'Save link', 'Document link saved.');
-      const documentFields = [['Category', ['category']], ['Audience', ['audience']], ['Status', ['status']]];
-      if (admin) documentFields.unshift(['Record ID', ['id']]);
-      cards(content, admin ? 'Shared documents' : 'Published documents', arr(data.documents), documentFields, 'No published documents.'); return;
+      documentLibrary(content); return;
     }
   }
   function render() {
