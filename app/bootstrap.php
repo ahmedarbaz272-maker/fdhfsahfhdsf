@@ -142,7 +142,7 @@ function portal_log_error(Throwable $exception): void
     error_log('AuraKare portal API error: ' . $exception->getMessage());
 }
 
-function portal_issue_account_link(PDO $pdo, int $userId): string
+function portal_issue_account_link(PDO $pdo, int $userId, ?string $mountPathOverride = null): string
 {
     $token = bin2hex(random_bytes(32));
     $pdo->beginTransaction();
@@ -162,5 +162,6 @@ function portal_issue_account_link(PDO $pdo, int $userId): string
         throw $exception;
     }
 
-    return portal_mount_path() . '/activate.html#token=' . $token;
+    $mountPath = rtrim($mountPathOverride ?? portal_mount_path(), '/');
+    return $mountPath . '/activate.html#token=' . $token;
 }

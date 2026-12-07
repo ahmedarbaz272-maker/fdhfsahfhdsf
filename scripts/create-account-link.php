@@ -14,21 +14,19 @@ $baseUrlValue = $argv[2] ?? getenv('HR_PORTAL_BASE_URL');
 $baseUrl = rtrim(trim(is_string($baseUrlValue) ? $baseUrlValue : ''), '/');
 
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-    fwrite(STDERR, "Usage: php scripts/create-account-link.php <email> [https://portal.example.com/hr-portal]\n");
+    fwrite(STDERR, "Usage: php scripts/create-account-link.php <email> https://portal.example.com/hr-portal\n");
     exit(2);
 }
 
-if ($baseUrl !== '') {
-    $parts = parse_url($baseUrl);
-    $isLocalhost = is_array($parts) && in_array($parts['host'] ?? '', ['localhost', '127.0.0.1'], true);
-    $path = is_array($parts) ? (string) ($parts['path'] ?? '') : '';
-    if (!is_array($parts) || empty($parts['host']) || (($parts['scheme'] ?? '') !== 'https' && !$isLocalhost)
-        || ($path !== '' && !preg_match('~^/(?:[A-Za-z0-9._~-]+/)*[A-Za-z0-9._~-]*$~', $path))
-        || preg_match('~(?:^|/)\.\.(?:/|$)~', $path)
-        || isset($parts['query']) || isset($parts['fragment'])) {
-        fwrite(STDERR, "The base URL must be HTTPS (except localhost) and contain no query or fragment.\n");
-        exit(2);
-    }
+$parts = $baseUrl === '' ? false : parse_url($baseUrl);
+$isLocalhost = is_array($parts) && in_array($parts['host'] ?? '', ['localhost', '127.0.0.1'], true);
+$basePath = is_array($parts) ? rtrim((string) ($parts['path'] ?? ''), '/') : '';
+if (!is_array($parts) || empty($parts['host']) || (($parts['scheme'] ?? '') !== 'https' && !$isLocalhost)
+    || ($basePath !== '' && !preg_match('#^/(?:[A-Za-z0-9._~-]+/)*[A-Za-z0-9._~-]*$#', $basePath))
+    || preg_match('~(?:^|/)\.\.(?:/|$)~', $basePath)
+    || isset($parts['query']) || isset($parts['fragment'])) {
+    fwrite(STDERR, "Pass a valid HTTPS base URL (except localhost), with no query or fragment.\n");
+    exit(2);
 }
 
 try {
@@ -41,8 +39,8 @@ try {
         exit(1);
     }
 
-    $path = portal_issue_account_link($pdo, (int) $user['id']);
-    $link = $baseUrl === '' ? $path : $baseUrl . $path;
+    $path = portal_issue_account_link($pdo, (int) $user['id'], $basePath);
+    $link = $baseUrl . $path;
     fwrite(STDOUT, "Account: {$user['email']} ({$user['role']}, {$user['status']})\n");
     fwrite(STDOUT, "One-time private link (expires in 24 hours; send only to the account holder):\n{$link}\n");
 } catch (Throwable $exception) {
