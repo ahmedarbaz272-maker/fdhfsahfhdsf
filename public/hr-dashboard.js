@@ -237,6 +237,30 @@
       Object.keys(stats).slice(0, 6).forEach(key => { const item = el('div', null, 'hr-stat'); item.append(el('span', key.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')), el('strong', stats[key] == null ? '—' : stats[key])); statsBox.append(item); });
       if (!statsBox.childNodes.length) statsBox.append(el('p', 'Your dashboard is ready.', 'hr-empty'));
       summary.append(statsBox); content.append(summary);
+      if (admin) {
+        const pendingLeaves = arr(data.leaves).filter(item => String(item.status || '').toLowerCase() === 'pending');
+        const pendingCount = Number(stats.pendingLeaves) || pendingLeaves.length;
+        const approvals = panel(`Pending leave approvals (${pendingCount})`, 'Employee requests stay pending until an administrator records a decision.');
+        approvals.classList.add('hr-approval-queue');
+        if (pendingLeaves.length) {
+          approvals.classList.add('has-pending');
+          pendingLeaves.slice(0, 5).forEach(item => {
+            const request = el('article', null, 'hr-item');
+            request.append(el('h4', displayName(item)));
+            request.append(el('p', `${val(item, ['leave_type', 'leaveType'], 'Leave')} · ${val(item, ['start_date', 'startDate'])} – ${val(item, ['end_date', 'endDate'])}`));
+            approvals.append(request);
+          });
+          if (pendingCount > pendingLeaves.length) approvals.append(el('p', `${pendingCount - pendingLeaves.length} additional pending request(s) are not in the current page of results.`, 'hr-muted'));
+          else if (pendingLeaves.length > 5) approvals.append(el('p', `${pendingLeaves.length - 5} more pending request(s) are in the Leave section.`, 'hr-muted'));
+          const review = el('button', 'Review pending requests', 'hr-button');
+          review.type = 'button';
+          review.addEventListener('click', () => { currentPage = 'leaves'; render(); root.querySelector('.hr-main h1').focus(); });
+          approvals.append(review);
+        } else {
+          approvals.append(el('p', pendingCount ? 'Pending requests are counted but could not be loaded. Refresh the dashboard to retry.' : 'No leave requests need your attention.', 'hr-empty'));
+        }
+        content.append(approvals);
+      }
       if (!admin) {
         addClock(content); cards(content, 'Latest notices', arr(data.announcements).slice(0, 3), [['Published', ['publishAt', 'publish_at', 'createdAt']]]);
       } else {
@@ -352,7 +376,7 @@
       ], 'No leave requests found.');
       if (admin) arr(data.leaves).filter(x => String(x.status || '').toLowerCase() === 'pending').forEach(item => {
         const reviewInputs = addForm(content, `Review leave · ${displayName(item.employee || item.profile || item)}`, [
-        { label: 'Decision', name: 'status', options: [['approved', 'Approve'], ['rejected', 'Reject']], required: true },
+        { label: 'Decision', name: 'status', options: [['', 'Select a decision'], ['approved', 'Approve'], ['rejected', 'Reject']], required: true },
         { label: 'Review note', name: 'reviewNote', type: 'textarea' },
         ], 'leave_decide', 'Save decision', 'Leave decision saved.');
         const hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.name = 'requestId';
@@ -437,7 +461,20 @@
     const brand = el('div', null, 'hr-brand'); brand.append(el('span', 'AK', 'hr-brand-mark'), el('div', 'AuraKare', 'hr-brand-name')); sidebar.append(brand);
     const who = el('div', null, 'hr-user'); who.append(el('span', roleAdmin() ? 'ADMINISTRATOR' : 'EMPLOYEE', 'hr-user-role'), el('strong', displayName(activeUser))); sidebar.append(who);
     const nav = el('nav'); nav.setAttribute('aria-label', 'HR dashboard'); const pages = roleAdmin() ? ADMIN_PAGES : EMPLOYEE_PAGES;
-    pages.forEach(([key, label]) => { const button = el('button', label, 'hr-nav-link' + (currentPage === key ? ' is-active' : '')); button.type = 'button'; if (currentPage === key) button.setAttribute('aria-current', 'page'); button.addEventListener('click', () => { currentPage = key; render(); root.querySelector('.hr-main h1').focus(); }); nav.append(button); });
+    pages.forEach(([key, label]) => {
+      const button = el('button', null, 'hr-nav-link' + (currentPage === key ? ' is-active' : ''));
+      button.type = 'button'; button.append(el('span', label));
+      if (roleAdmin() && key === 'leaves') {
+        const pendingCount = Number((data.stats || {}).pendingLeaves) || 0;
+        if (pendingCount > 0) {
+          const badge = el('span', pendingCount > 99 ? '99+' : String(pendingCount), 'hr-nav-count');
+          badge.setAttribute('aria-hidden', 'true'); button.append(badge);
+          button.setAttribute('aria-label', `${label}, ${pendingCount} pending approval${pendingCount === 1 ? '' : 's'}`);
+        }
+      }
+      if (currentPage === key) button.setAttribute('aria-current', 'page');
+      button.addEventListener('click', () => { currentPage = key; render(); root.querySelector('.hr-main h1').focus(); }); nav.append(button);
+    });
     sidebar.append(nav); shell.append(sidebar);
     const main = el('section', null, 'hr-main'); const header = el('header', null, 'hr-header'); const heading = el('h1', TITLES[currentPage] || 'Overview'); heading.tabIndex = -1;
     const headingWrap = el('div', null, 'hr-heading-wrap'); headingWrap.append(heading); header.append(headingWrap);

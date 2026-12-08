@@ -182,13 +182,16 @@ try {
         $whereAttendance = $isAdmin ? '' : ' WHERE a.user_id = ?';
         $whereLeaves = $isAdmin ? '' : ' WHERE l.user_id = ?';
         $whereReports = $isAdmin ? '' : ' WHERE r.user_id = ?';
+        $leaveOrder = $isAdmin
+            ? " ORDER BY (l.status = 'pending') DESC, l.created_at DESC, l.id DESC"
+            : ' ORDER BY l.created_at DESC, l.id DESC';
         $scopeParams = $isAdmin ? [] : [$uid];
 
         $attendance = hr_rows($db,
             'SELECT a.id, a.user_id, a.work_day AS work_date, a.check_in_at, a.check_out_at, u.email, p.first_name, p.last_name, p.department, p.job_title FROM hr_attendance a JOIN users u ON u.id = a.user_id LEFT JOIN employee_profiles p ON p.user_id = a.user_id' . $whereAttendance . ' ORDER BY a.check_in_at DESC LIMIT 250',
             $scopeParams);
         $leaves = hr_rows($db,
-            'SELECT l.id, l.user_id, l.leave_type, l.start_date, l.end_date, l.reason, l.status, l.decided_by, l.decision_note, l.decided_at, l.created_at, u.email, p.first_name, p.last_name, p.department FROM hr_leaves l JOIN users u ON u.id = l.user_id LEFT JOIN employee_profiles p ON p.user_id = l.user_id' . $whereLeaves . ' ORDER BY l.created_at DESC LIMIT 250',
+            'SELECT l.id, l.user_id, l.leave_type, l.start_date, l.end_date, l.reason, l.status, l.decided_by, l.decision_note, l.decided_at, l.created_at, u.email, p.first_name, p.last_name, p.department FROM hr_leaves l JOIN users u ON u.id = l.user_id LEFT JOIN employee_profiles p ON p.user_id = l.user_id' . $whereLeaves . $leaveOrder . ' LIMIT 250',
             $scopeParams);
         $performance = hr_rows($db,
             'SELECT r.id, r.user_id, r.report_month, r.rating, r.summary, r.goals, r.manager_comments, r.created_by, r.acknowledged_at, r.created_at, r.updated_at, u.email, p.first_name, p.last_name, p.department FROM hr_performance_reports r JOIN users u ON u.id = r.user_id LEFT JOIN employee_profiles p ON p.user_id = r.user_id' . $whereReports . ' ORDER BY r.report_month DESC LIMIT 120',
