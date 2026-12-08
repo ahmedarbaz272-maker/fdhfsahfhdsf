@@ -458,7 +458,10 @@
     root.replaceChildren(); root.classList.add('hr-dashboard');
     const shell = el('div', null, 'hr-shell'); const sidebar = el('aside', null, 'hr-sidebar');
     sidebar.setAttribute('aria-label', 'Dashboard navigation');
-    const brand = el('div', null, 'hr-brand'); brand.append(el('span', 'AK', 'hr-brand-mark'), el('div', 'AuraKare', 'hr-brand-name')); sidebar.append(brand);
+    const brand = el('div', null, 'hr-brand');
+    const logo = document.createElement('img');
+    logo.src = 'aurakare-logo-v2.png'; logo.alt = 'AuraKare Solutions';
+    brand.append(logo); sidebar.append(brand);
     const who = el('div', null, 'hr-user'); who.append(el('span', roleAdmin() ? 'ADMINISTRATOR' : 'EMPLOYEE', 'hr-user-role'), el('strong', displayName(activeUser))); sidebar.append(who);
     const nav = el('nav'); nav.setAttribute('aria-label', 'HR dashboard'); const pages = roleAdmin() ? ADMIN_PAGES : EMPLOYEE_PAGES;
     pages.forEach(([key, label]) => {
