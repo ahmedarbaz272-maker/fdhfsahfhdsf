@@ -62,6 +62,25 @@ function showSignin(message = '') {
   feedback.textContent = message;
 }
 
+function greetingName(user) {
+  const explicitName = user.displayName || user.display_name || user.name
+    || [user.firstName || user.first_name, user.lastName || user.last_name].filter(Boolean).join(' ');
+  if (typeof explicitName === 'string' && explicitName.trim()) return explicitName.trim();
+  const emailName = String(user.email || '').split('@')[0]
+    .replace(/[._-]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+  return emailName || 'there';
+}
+
+function timeOfDayGreeting(user, date = new Date()) {
+  const hour = date.getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  return `${greeting}, ${greetingName(user)}!`;
+}
+
 function showWorkspace(user) {
   currentUser = user;
   document.body.classList.add('workspace-active');
@@ -69,7 +88,7 @@ function showWorkspace(user) {
   workspace.hidden = false;
   const isAdmin = user.role === 'admin';
   workspaceRole.textContent = isAdmin ? 'ADMINISTRATOR ACCOUNT' : 'EMPLOYEE ACCOUNT';
-  workspaceTitle.textContent = isAdmin ? 'Admin workspace' : 'Employee workspace';
+  workspaceTitle.textContent = timeOfDayGreeting(user);
   accountEmail.textContent = user.email;
   workspaceCopy.textContent = isAdmin
     ? 'Manage company HR operations and employee access. Sensitive records remain protected by server-side permissions.'
