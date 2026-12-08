@@ -462,7 +462,7 @@
     const logo = document.createElement('img');
     logo.src = 'aurakare-logo-v2.png'; logo.alt = 'AuraKare Solutions';
     brand.append(logo); sidebar.append(brand);
-    const who = el('div', null, 'hr-user'); who.append(el('span', roleAdmin() ? 'ADMINISTRATOR' : 'EMPLOYEE', 'hr-user-role'), el('strong', displayName(activeUser))); sidebar.append(who);
+    const who = el('div', null, 'hr-user'); who.append(el('span', String(activeUser?.role || 'employee').toUpperCase(), 'hr-user-role'), el('strong', displayName(activeUser))); sidebar.append(who);
     const nav = el('nav'); nav.setAttribute('aria-label', 'HR dashboard'); const pages = roleAdmin() ? ADMIN_PAGES : EMPLOYEE_PAGES;
     pages.forEach(([key, label]) => {
       const button = el('button', null, 'hr-nav-link' + (currentPage === key ? ' is-active' : ''));

@@ -72,6 +72,13 @@
             <label for="invite-email">Employee work email</label>
             <div class="invite-row">
               <input id="invite-email" type="email" required maxlength="254" placeholder="employee@aurakaresollutions.com">
+              <select id="invite-role" required aria-label="Account role">
+                <option value="associate">Associate</option>
+                <option value="manager">Manager</option>
+                <option value="supervisor">Supervisor</option>
+                <option value="engineer">Engineer</option>
+                <option value="admin">Administrator</option>
+              </select>
               <button class="secondary" type="submit">Create account</button>
             </div>
           </form>

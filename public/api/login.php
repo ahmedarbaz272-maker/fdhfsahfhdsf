@@ -14,7 +14,7 @@ $portalRole = (string) ($input['portalRole'] ?? '');
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '' || strlen($password) > 1024) {
     portal_json(['error' => 'Enter a valid work email and password.'], 422);
 }
-if ($portalRole !== '' && !in_array($portalRole, ['admin', 'employee'], true)) {
+if ($portalRole !== '' && !in_array($portalRole, ['admin', 'manager', 'supervisor', 'engineer', 'associate', 'employee'], true)) {
     portal_json(['error' => 'Choose a valid portal.'], 422);
 }
 
@@ -61,12 +61,15 @@ try {
         portal_json(['error' => 'Sign-in failed. Check your details, or ask an administrator for an activation link.'], 401);
     }
 
-    if (!in_array($user['role'], ['admin', 'employee'], true)) {
+    if (!in_array($user['role'], ['admin', 'manager', 'supervisor', 'engineer', 'associate'], true)) {
         portal_json(['error' => 'This account cannot sign in. Contact support.'], 403);
     }
-    if ($portalRole !== '' && $user['role'] !== $portalRole) {
-        $accountType = $user['role'] === 'admin' ? 'administrator' : 'employee';
-        portal_json(['error' => 'This is an ' . $accountType . ' account. Please use the matching portal.'], 403);
+    $portalMatches = $portalRole === ''
+        || ($portalRole === 'employee' && $user['role'] !== 'admin')
+        || $user['role'] === $portalRole;
+    if (!$portalMatches) {
+        $accountType = $user['role'] === 'admin' ? 'administrator' : ucfirst((string) $user['role']);
+        portal_json(['error' => 'This is a ' . $accountType . ' account. Please use the matching portal.'], 403);
     }
 
     $clearAttempts = $pdo->prepare('DELETE FROM auth_login_attempts WHERE email_hash = :email_hash');

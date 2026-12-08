@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="../">
+  <meta name="theme-color" content="#f5f8f7">
+  <meta name="referrer" content="no-referrer">
+  <title>AuraKare Supervisor Portal | Secure HR Workspace</title>
+  <meta name="description" content="Secure AuraKare employee and administrator HR workspace.">
+  <link rel="stylesheet" href="style.css?v=role-routes-20261208">
+  <link rel="stylesheet" href="hr-dashboard.css?v=brand-refresh-20261208">
+</head>
+<body data-portal-role="supervisor">
+  <main class="layout">
+    <section class="welcome" aria-label="AuraKare employee workspace">
+      <div class="brand"><img src="aurakare-logo-v2.png" alt="AuraKare Solutions"></div>
+      <div class="intro">
+        <p class="eyebrow"><i></i> PRIVATE SUPERVISOR WORKSPACE</p>
+        <h1>Everything<br>important,<br><span>in one secure<br>place.</span></h1>
+        <p class="summary">Access your profile, attendance, leave, performance reports, shared policies, and company updates.</p>
+      </div>
+      <div class="trust"><span>♧ &nbsp;Role-protected access</span><span>▧ &nbsp;Private workspace</span></div>
+    </section>
+
+    <section class="signin" id="signin" aria-label="Sign in">
+      <div class="form-wrap">
+        <p class="eyebrow dark">SUPERVISOR SIGN IN</p>
+        <h2>Supervisor sign in</h2>
+        <p class="subhead">Use your AuraKare supervisor work account to continue.</p>
+        <form id="login" novalidate>
+          <label for="email">Work email</label>
+          <input id="email" name="email" type="email" autocomplete="username" required maxlength="254" placeholder="name@aurakaresollutions.com">
+          <label for="password">Password</label>
+          <div class="password">
+            <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" placeholder="Enter your password">
+            <span aria-hidden="true">♙</span>
+          </div>
+          <div class="options">
+            <span class="session-note">Secure session; sign out when finished.</span>
+            <button type="button" id="forgot">Need a password link?</button>
+          </div>
+          <button class="primary" type="submit">Continue securely <span>↗</span></button>
+          <p class="feedback" id="feedback" aria-live="polite"></p>
+        </form>
+        <p class="portal-switch">Need another portal? <a href="../">Choose a different role portal</a></p>
+        <aside class="demo">
+          <b><span>ⓘ</span> Account activation</b>
+          <p>New employee accounts and password resets require a private, one-time link from an administrator.</p>
+        </aside>
+        <p class="security">♙ &nbsp;Your password is verified by the secure portal server and is never stored in plain text.</p>
+      </div>
+    </section>
+
+    <section class="workspace portal-workspace" id="workspace" aria-labelledby="workspace-title" hidden>
+      <div class="workspace-card portal-workspace-card">
+        <header class="workspace-top portal-workspace-top">
+          <div class="portal-identity">
+            <p class="eyebrow dark" id="workspace-role">Secure workspace</p>
+            <h2 id="workspace-title">Your HR workspace</h2>
+            <p class="account-email" id="account-email"></p>
+          </div>
+          <button class="logout" id="logout" type="button">Log out <span aria-hidden="true">↗</span></button>
+        </header>
+        <p class="subhead portal-workspace-copy" id="workspace-copy"></p>
+        <div id="hr-dashboard-container" class="hr-dashboard-container" aria-live="polite"></div>
+
+        <details class="admin-tools" id="admin-tools" hidden>
+          <summary id="admin-tools-title">Account management</summary>
+          <p class="admin-help">Create employee accounts or issue a one-time activation/reset link. Share links privately; each expires after 24 hours.</p>
+          <form id="invite-form" class="invite-form" novalidate>
+            <label for="invite-email">Employee work email</label>
+            <div class="invite-row">
+              <input id="invite-email" type="email" required maxlength="254" placeholder="employee@aurakaresollutions.com">
+              <button class="secondary" type="submit">Create account</button>
+            </div>
+          </form>
+          <p class="feedback" id="admin-feedback" aria-live="polite"></p>
+          <div class="link-result" id="link-result" hidden>
+            <label for="activation-link">Private one-time link</label>
+            <div class="invite-row">
+              <input id="activation-link" readonly>
+              <button class="secondary" id="copy-link" type="button">Copy link</button>
+            </div>
+          </div>
+          <div class="accounts-heading"><h4>Portal accounts</h4><button id="refresh-accounts" class="text-button" type="button">Refresh</button></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody id="accounts-body"><tr><td colspan="4">Loading accounts…</td></tr></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+  <script src="hr-dashboard.js?v=brand-refresh-20261208" defer></script>
+  <script src="app.js?v=role-routes-20261208" defer></script>
+</body>
+</html>

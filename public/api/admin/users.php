@@ -9,7 +9,7 @@ $admin = portal_require_admin();
 try {
     $pdo = portal_db();
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
-        $statement = $pdo->query('SELECT id, email, role, status, created_at FROM users ORDER BY created_at DESC, id DESC');
+        $statement = $pdo->query('SELECT id, email, role, is_primary_admin, status, created_at FROM users ORDER BY created_at DESC, id DESC');
         portal_json(['users' => $statement->fetchAll(), 'adminEmail' => $admin['email']]);
     }
 
@@ -20,13 +20,17 @@ try {
 
     if ($action === 'invite') {
         $email = strtolower(trim((string) ($input['email'] ?? '')));
+        $role = strtolower(trim((string) ($input['role'] ?? 'associate')));
+        if (!in_array($role, ['admin', 'manager', 'supervisor', 'engineer', 'associate'], true)) {
+            portal_json(['error' => 'Choose a valid account role.'], 422);
+        }
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) {
             portal_json(['error' => 'Enter a valid work email.'], 422);
         }
 
-        $insert = $pdo->prepare("INSERT INTO users (email, role, status) VALUES (:email, 'employee', 'pending')");
+        $insert = $pdo->prepare("INSERT INTO users (email, role, status) VALUES (:email, :role, 'pending')");
         try {
-            $insert->execute(['email' => $email]);
+            $insert->execute(['email' => $email, 'role' => $role]);
         } catch (PDOException $exception) {
             if ((string) $exception->getCode() === '23000') {
                 portal_json(['error' => 'An account with that email already exists.'], 409);
@@ -38,7 +42,7 @@ try {
         $activationPath = portal_issue_account_link($pdo, $userId);
         portal_json([
             'ok' => true,
-            'message' => 'Employee account created as pending. Share this one-time link privately; it expires in 24 hours.',
+            'message' => ucfirst($role) . ' account created as pending. Share this one-time link privately; it expires in 24 hours.',
             'activationPath' => $activationPath,
         ], 201);
     }

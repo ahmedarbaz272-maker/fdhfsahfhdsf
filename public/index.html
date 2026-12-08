@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f8f7">
   <title>AuraKare HR Portals</title>
-  <meta name="description" content="Choose the secure AuraKare employee or administrator portal.">
+  <meta name="description" content="Choose the secure AuraKare role-based HR portal.">
   <style>
-    :root{font-family:Arial,sans-serif;color:#17303a;background:#f4f8f7;font-synthesis:none;text-rendering:optimizeLegibility}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(140deg,#eef9f8,#f6faf6)}main{width:min(100%,920px);text-align:center}.logo{width:min(260px,65vw);height:auto;object-fit:contain;margin-bottom:28px}h1{font-size:clamp(28px,5vw,42px);letter-spacing:-1.3px;margin:0 0 10px}p{color:#718080;margin:0 0 34px}.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;text-align:left}.choice{display:block;padding:28px;border:1px solid #dfe9e5;border-radius:14px;background:#fff;color:inherit;text-decoration:none;box-shadow:0 12px 32px #17303a0b;transition:transform .15s ease,border-color .15s ease}.choice:hover{transform:translateY(-2px);border-color:#62aaa0}.choice h2{font-size:21px;margin:0 0 10px}.choice p{margin:0 0 22px;line-height:1.6;font-size:14px}.action{display:inline-block;background:#168b84;color:#fff;padding:11px 16px;border-radius:7px;font-weight:700;font-size:13px}.foot{margin-top:26px;font-size:12px;color:#82918e}@media(max-width:620px){.choices{grid-template-columns:1fr}.choice{padding:22px}}
+    :root{font-family:Arial,sans-serif;color:#17303a;background:#f4f8f7;font-synthesis:none;text-rendering:optimizeLegibility}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(140deg,#eef9f8,#f6faf6)}main{width:min(100%,1080px);text-align:center}.logo{width:min(260px,65vw);height:auto;object-fit:contain;margin-bottom:28px}h1{font-size:clamp(28px,5vw,42px);letter-spacing:-1.3px;margin:0 0 10px}p{color:#718080;margin:0 0 34px}.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;text-align:left}.choice{display:block;padding:24px;border:1px solid #dfe9e5;border-radius:14px;background:#fff;color:inherit;text-decoration:none;box-shadow:0 12px 32px #17303a0b;transition:transform .15s ease,border-color .15s ease}.choice:hover{transform:translateY(-2px);border-color:#62aaa0}.choice h2{font-size:20px;margin:0 0 10px}.choice p{margin:0 0 22px;line-height:1.6;font-size:14px}.action{display:inline-block;background:#168b84;color:#fff;padding:11px 16px;border-radius:7px;font-weight:700;font-size:13px}.foot{margin-top:26px;font-size:12px;color:#82918e}@media(max-width:820px){.choices{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.choices{grid-template-columns:1fr}.choice{padding:22px}}
   </style>
 </head>
 <body>
@@ -15,19 +15,15 @@
     <img class="logo" src="aurakare-logo-v2.png" alt="AuraKare Solutions">
     <h1>Choose your HR portal</h1>
     <p>Sign in using the portal assigned to your account.</p>
-    <nav class="choices" aria-label="Choose a portal">
-      <a class="choice" href="employee/">
-        <h2>Employee portal</h2>
-        <p>View your profile, attendance, leave, performance, and shared company updates.</p>
-        <span class="action">Employee sign in</span>
-      </a>
-      <a class="choice" href="admin/">
-        <h2>Administrator portal</h2>
-        <p>Manage employees, review company activity, and approve leave requests.</p>
-        <span class="action">Administrator sign in</span>
-      </a>
+    <nav class="choices" aria-label="Choose a role portal">
+      <a class="choice" href="admin/"><h2>Administrator portal</h2><p>Manage employees, company activity, approvals, and account access.</p><span class="action">Administrator sign in</span></a>
+      <a class="choice" href="manager/"><h2>Manager portal</h2><p>Access the manager workspace and your role-specific HR information.</p><span class="action">Manager sign in</span></a>
+      <a class="choice" href="supervisor/"><h2>Supervisor portal</h2><p>Access the supervisor workspace and your role-specific HR information.</p><span class="action">Supervisor sign in</span></a>
+      <a class="choice" href="engineer/"><h2>Engineer portal</h2><p>Access attendance, leave, performance, and shared company updates.</p><span class="action">Engineer sign in</span></a>
+      <a class="choice" href="associate/"><h2>Associate portal</h2><p>Access attendance, leave, performance, and shared company updates.</p><span class="action">Associate sign in</span></a>
+      <a class="choice" href="employee/"><h2>Employee portal</h2><p>Compatibility sign-in for existing non-admin accounts during migration.</p><span class="action">Employee sign in</span></a>
     </nav>
-    <div class="foot">Account role is verified when you sign in.</div>
+    <div class="foot">Your account role is verified securely when you sign in.</div>
   </main>
 </body>
 </html>

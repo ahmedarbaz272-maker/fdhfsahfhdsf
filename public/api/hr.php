@@ -175,9 +175,9 @@ try {
         }
 
         $employees = $isAdmin ? hr_rows($db,
-            "SELECT u.id, u.email, u.role, u.status, p.employee_code, p.first_name, p.last_name, p.department, p.job_title, p.phone, p.hire_date FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.role = 'employee' AND u.status IN ('active', 'pending') ORDER BY (u.status = 'active') DESC, p.last_name, p.first_name, u.email") : [];
+            "SELECT u.id, u.email, u.role, u.status, p.employee_code, p.first_name, p.last_name, p.department, p.job_title, p.phone, p.hire_date FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.role IN ('manager','supervisor','engineer','associate') AND u.status IN ('active', 'pending') ORDER BY (u.status = 'active') DESC, p.last_name, p.first_name, u.email") : [];
         $removedEmployees = $isAdmin ? hr_rows($db,
-            "SELECT u.id, u.email, u.role, u.status, p.employee_code, p.first_name, p.last_name, p.department, p.job_title, p.phone, p.hire_date FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.role = 'employee' AND u.status = 'disabled' ORDER BY p.last_name, p.first_name, u.email") : [];
+            "SELECT u.id, u.email, u.role, u.status, p.employee_code, p.first_name, p.last_name, p.department, p.job_title, p.phone, p.hire_date FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.role IN ('manager','supervisor','engineer','associate') AND u.status = 'disabled' ORDER BY p.last_name, p.first_name, u.email") : [];
 
         $whereAttendance = $isAdmin ? '' : ' WHERE a.user_id = ?';
         $whereLeaves = $isAdmin ? '' : ' WHERE l.user_id = ?';
@@ -383,7 +383,7 @@ try {
             $summary = hr_text($input, 'summary', 10000);
             $goals = hr_text($input, 'goals', 10000);
             $comments = hr_text($input, 'manager_comments', 10000);
-            $employee = $db->prepare("SELECT id FROM users WHERE id = :id AND role = 'employee' AND status = 'active'");
+            $employee = $db->prepare("SELECT id FROM users WHERE id = :id AND role IN ('manager','supervisor','engineer','associate') AND status = 'active'");
             $employee->execute(['id' => (int) $target]);
             if (!$employee->fetch()) {
                 hr_fail('Employee not found.', 404);
@@ -508,7 +508,7 @@ try {
                 }
             }
             if ($targetUserId !== null) {
-                $employeeCheck = $db->prepare("SELECT id FROM users WHERE id = :id AND role = 'employee' AND status = 'active' LIMIT 1");
+                $employeeCheck = $db->prepare("SELECT id FROM users WHERE id = :id AND role IN ('manager','supervisor','engineer','associate') AND status = 'active' LIMIT 1");
                 $employeeCheck->execute(['id' => $targetUserId]);
                 if (!$employeeCheck->fetchColumn()) {
                     hr_fail('Choose an active employee account.', 422);
@@ -602,13 +602,13 @@ try {
                 hr_fail('Enter a valid employee email address.', 422);
             }
             $hireDate = isset($input['hire_date']) && $input['hire_date'] !== '' ? hr_date(hr_text($input, 'hire_date', 10), 'hire') : null;
-            $employee = $db->prepare("SELECT id FROM users WHERE id = :id AND role = 'employee'");
+            $employee = $db->prepare("SELECT id FROM users WHERE id = :id AND role IN ('manager','supervisor','engineer','associate')");
             $employee->execute(['id' => (int) $target]);
             if (!$employee->fetch()) {
                 hr_fail('Employee not found.', 404);
             }
             try {
-                $emailUpdate = $db->prepare("UPDATE users SET email = :email WHERE id = :id AND role = 'employee'");
+                $emailUpdate = $db->prepare("UPDATE users SET email = :email WHERE id = :id AND role IN ('manager','supervisor','engineer','associate')");
                 $emailUpdate->execute(['email' => $email, 'id' => (int) $target]);
             } catch (PDOException $exception) {
                 if ((string) $exception->getCode() === '23000') {
@@ -628,7 +628,7 @@ try {
             if ($target === false || $target === null || $target < 1) {
                 hr_fail('Invalid employee.', 422);
             }
-            $disable = $db->prepare("UPDATE users SET status = 'disabled', auth_version = auth_version + 1 WHERE id = :id AND role = 'employee' AND status IN ('active', 'pending')");
+            $disable = $db->prepare("UPDATE users SET status = 'disabled', auth_version = auth_version + 1 WHERE id = :id AND role IN ('manager','supervisor','engineer','associate') AND status IN ('active', 'pending')");
             $disable->execute(['id' => (int) $target]);
             if ($disable->rowCount() !== 1) {
                 hr_fail('Employee account was not found in the active or pending list.', 404);
@@ -645,14 +645,14 @@ try {
             if ($target === false || $target === null || $target < 1) {
                 hr_fail('Invalid employee.', 422);
             }
-            $employeeLookup = $db->prepare("SELECT u.id, u.email, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.first_name, p.last_name)), ''), u.email) AS display_name FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.id = :id AND u.role = 'employee' AND u.status = 'disabled' LIMIT 1");
+            $employeeLookup = $db->prepare("SELECT u.id, u.email, COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.first_name, p.last_name)), ''), u.email) AS display_name FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.id = :id AND u.role IN ('manager','supervisor','engineer','associate') AND u.status = 'disabled' LIMIT 1");
             $employeeLookup->execute(['id' => (int) $target]);
             $employee = $employeeLookup->fetch();
             if (!is_array($employee)) {
                 hr_fail('Only a disabled employee account can be permanently removed.', 409);
             }
             hr_audit($db, $uid, 'employee_permanently_removed', 'employee_account', (int) $target, (int) $target, 'Employee account permanently removed: ' . (string) $employee['display_name'] . ' (' . (string) $employee['email'] . ')');
-            $delete = $db->prepare("DELETE FROM users WHERE id = :id AND role = 'employee' AND status = 'disabled'");
+            $delete = $db->prepare("DELETE FROM users WHERE id = :id AND role IN ('manager','supervisor','engineer','associate') AND status = 'disabled'");
             $delete->execute(['id' => (int) $target]);
             if ($delete->rowCount() !== 1) {
                 hr_fail('The disabled employee account could not be permanently removed.', 409);
@@ -666,7 +666,7 @@ try {
             if ($target === false || $target === null || $target < 1) {
                 hr_fail('Invalid employee.', 422);
             }
-            $restore = $db->prepare("UPDATE users SET status = CASE WHEN password_hash IS NOT NULL AND email_verified_at IS NOT NULL THEN 'active' ELSE 'pending' END, auth_version = auth_version + 1 WHERE id = :id AND role = 'employee' AND status = 'disabled'");
+            $restore = $db->prepare("UPDATE users SET status = CASE WHEN password_hash IS NOT NULL AND email_verified_at IS NOT NULL THEN 'active' ELSE 'pending' END, auth_version = auth_version + 1 WHERE id = :id AND role IN ('manager','supervisor','engineer','associate') AND status = 'disabled'");
             $restore->execute(['id' => (int) $target]);
             if ($restore->rowCount() !== 1) {
                 hr_fail('Removed employee account was not found.', 404);

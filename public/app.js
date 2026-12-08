@@ -15,6 +15,14 @@ const hrDashboardContainer = document.querySelector('#hr-dashboard-container');
 let csrfToken = '';
 let currentUser = null;
 const expectedPortalRole = document.body.dataset.portalRole || '';
+const ROLE_META = {
+  admin: { label: 'ADMINISTRATOR ACCOUNT', title: 'Administrator portal', copy: 'Manage company HR operations and employee access. Sensitive records remain protected by server-side permissions.' },
+  manager: { label: 'MANAGER ACCOUNT', title: 'Manager portal', copy: 'Review your manager workspace, personal HR information, team updates, and shared policies.' },
+  supervisor: { label: 'SUPERVISOR ACCOUNT', title: 'Supervisor portal', copy: 'Use your supervisor workspace for personal HR information, team updates, and shared policies.' },
+  engineer: { label: 'ENGINEER ACCOUNT', title: 'Engineer portal', copy: 'Use your engineer workspace for personal HR information, attendance, leave, and shared updates.' },
+  associate: { label: 'ASSOCIATE ACCOUNT', title: 'Associate portal', copy: 'Use your associate workspace for personal HR information, attendance, leave, and shared updates.' },
+  employee: { label: 'EMPLOYEE ACCOUNT', title: 'Employee portal', copy: 'View and manage your own HR information, plus company updates and shared policies.' },
+};
 
 async function readJson(response) {
   const data = await response.json().catch(() => ({}));
@@ -65,7 +73,7 @@ function showSignin(message = '') {
 
 function redirectToRolePortal(role) {
   if (!expectedPortalRole || role === expectedPortalRole) return false;
-  const destination = role === 'admin' ? 'admin' : 'employee';
+  const destination = ROLE_META[role] ? role : (role === 'admin' ? 'admin' : 'employee');
   window.location.replace(`../${destination}/`);
   return true;
 }
@@ -95,12 +103,11 @@ function showWorkspace(user) {
   signin.hidden = true;
   workspace.hidden = false;
   const isAdmin = user.role === 'admin';
-  workspaceRole.textContent = isAdmin ? 'ADMINISTRATOR ACCOUNT' : 'EMPLOYEE ACCOUNT';
-  workspaceTitle.textContent = timeOfDayGreeting(user);
+  const meta = ROLE_META[user.role] || ROLE_META.employee;
+  workspaceRole.textContent = meta.label;
+  workspaceTitle.textContent = `${timeOfDayGreeting(user)} ${meta.title}`;
   accountEmail.textContent = user.email;
-  workspaceCopy.textContent = isAdmin
-    ? 'Manage company HR operations and employee access. Sensitive records remain protected by server-side permissions.'
-    : 'View and manage your own HR information, plus company updates and shared policies.';
+  workspaceCopy.textContent = meta.copy;
   adminTools.hidden = !isAdmin;
   logoutButton.focus();
   hrDashboardContainer.replaceChildren();
@@ -188,7 +195,7 @@ async function loadAccounts() {
 
     data.users.forEach((user) => {
       const row = document.createElement('tr');
-      for (const value of [user.email, user.role, user.status]) {
+      for (const value of [user.email, user.is_primary_admin ? `${user.role} · Primary` : user.role, user.status]) {
         const cell = document.createElement('td');
         cell.textContent = value;
         row.append(cell);
@@ -234,7 +241,8 @@ document.querySelector('#invite-form').addEventListener('submit', async (event) 
   button.disabled = true;
   try {
     const email = document.querySelector('#invite-email').value.trim();
-    const data = await postJson('api/admin/users.php', { action: 'invite', email });
+    const role = document.querySelector('#invite-role').value;
+    const data = await postJson('api/admin/users.php', { action: 'invite', email, role });
     event.currentTarget.reset();
     displayPrivateLink(data);
     await loadAccounts();

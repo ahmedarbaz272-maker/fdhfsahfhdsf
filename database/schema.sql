@@ -2,7 +2,8 @@ CREATE TABLE IF NOT EXISTS `users` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `email` VARCHAR(254) NOT NULL,
   `password_hash` VARCHAR(255) DEFAULT NULL,
-  `role` ENUM('employee','admin') NOT NULL DEFAULT 'employee',
+  `role` ENUM('admin','manager','supervisor','engineer','associate') NOT NULL DEFAULT 'associate',
+  `is_primary_admin` TINYINT(1) NOT NULL DEFAULT 0,
   `status` ENUM('pending','active','disabled') NOT NULL DEFAULT 'pending',
   `auth_version` INT UNSIGNED NOT NULL DEFAULT 1,
   `email_verified_at` DATETIME DEFAULT NULL,
@@ -53,7 +54,9 @@ CREATE TABLE IF NOT EXISTS `employee_profiles` (
   CONSTRAINT `fk_employee_profiles_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT INTO `users` (`email`, `password_hash`, `role`, `status`) VALUES
-  ('ahmed.arbaz@aurakaresollutions.com', NULL, 'admin', 'pending'),
-  ('kainat.parveen@aurakaresollutions.com', NULL, 'admin', 'pending')
-ON DUPLICATE KEY UPDATE `role` = 'admin';
+INSERT INTO `users` (`email`, `password_hash`, `role`, `is_primary_admin`, `status`) VALUES
+  ('ahmed.arbaz@aurakaresollutions.com', NULL, 'admin', 1, 'pending'),
+  ('kainat.parveen@aurakaresollutions.com', NULL, 'admin', 0, 'pending')
+ON DUPLICATE KEY UPDATE
+  `role` = 'admin',
+  `is_primary_admin` = CASE WHEN `email` = 'ahmed.arbaz@aurakaresollutions.com' THEN 1 ELSE `is_primary_admin` END;
