@@ -4,95 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f8f7">
-  <meta name="referrer" content="no-referrer">
-  <title>AuraKare Solutions | Employee Portal</title>
-  <meta name="description" content="Secure AuraKare employee and administrator HR workspace.">
-  <link rel="stylesheet" href="style.css?v=fullscreen-20261208">
-  <link rel="stylesheet" href="hr-dashboard.css?v=brand-refresh-20261208">
+  <title>AuraKare HR Portals</title>
+  <meta name="description" content="Choose the secure AuraKare employee or administrator portal.">
+  <style>
+    :root{font-family:Arial,sans-serif;color:#17303a;background:#f4f8f7;font-synthesis:none;text-rendering:optimizeLegibility}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(140deg,#eef9f8,#f6faf6)}main{width:min(100%,920px);text-align:center}.logo{width:min(260px,65vw);height:auto;object-fit:contain;margin-bottom:28px}h1{font-size:clamp(28px,5vw,42px);letter-spacing:-1.3px;margin:0 0 10px}p{color:#718080;margin:0 0 34px}.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;text-align:left}.choice{display:block;padding:28px;border:1px solid #dfe9e5;border-radius:14px;background:#fff;color:inherit;text-decoration:none;box-shadow:0 12px 32px #17303a0b;transition:transform .15s ease,border-color .15s ease}.choice:hover{transform:translateY(-2px);border-color:#62aaa0}.choice h2{font-size:21px;margin:0 0 10px}.choice p{margin:0 0 22px;line-height:1.6;font-size:14px}.action{display:inline-block;background:#168b84;color:#fff;padding:11px 16px;border-radius:7px;font-weight:700;font-size:13px}.foot{margin-top:26px;font-size:12px;color:#82918e}@media(max-width:620px){.choices{grid-template-columns:1fr}.choice{padding:22px}}
+  </style>
 </head>
 <body>
-  <main class="layout">
-    <section class="welcome" aria-label="AuraKare employee workspace">
-      <div class="brand"><img src="aurakare-logo-v2.png" alt="AuraKare Solutions"></div>
-      <div class="intro">
-        <p class="eyebrow"><i></i> PRIVATE EMPLOYEE WORKSPACE</p>
-        <h1>Everything<br>important,<br><span>in one secure<br>place.</span></h1>
-        <p class="summary">Access your profile, attendance, leave, monthly performance reports, shared policies, and the latest AuraKare updates.</p>
-      </div>
-      <div class="trust"><span>♧ &nbsp;Role-protected access</span><span>▧ &nbsp;Private workspace</span></div>
-    </section>
-
-    <section class="signin" id="signin" aria-label="Sign in">
-      <div class="form-wrap">
-        <p class="eyebrow dark">WELCOME BACK</p>
-        <h2>Sign in to your portal</h2>
-        <p class="subhead">Use your AuraKare work email to continue.</p>
-        <form id="login" novalidate>
-          <label for="email">Work email</label>
-          <input id="email" name="email" type="email" autocomplete="username" required maxlength="254" placeholder="name@aurakaresollutions.com">
-          <label for="password">Password</label>
-          <div class="password">
-            <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" placeholder="Enter your password">
-            <span aria-hidden="true">♙</span>
-          </div>
-          <div class="options">
-            <span class="session-note">Secure session; sign out when finished.</span>
-            <button type="button" id="forgot">Need a password link?</button>
-          </div>
-          <button class="primary" type="submit">Continue securely <span>↗</span></button>
-          <p class="feedback" id="feedback" aria-live="polite"></p>
-        </form>
-        <aside class="demo">
-          <b><span>ⓘ</span> Account activation</b>
-          <p>New accounts and password resets require a private, one-time link from an administrator.</p>
-        </aside>
-        <p class="security">♙ &nbsp;Your password is verified by the secure portal server and is never stored in plain text.</p>
-      </div>
-    </section>
-
-    <section class="workspace portal-workspace" id="workspace" aria-labelledby="workspace-title" hidden>
-      <div class="workspace-card portal-workspace-card">
-        <header class="workspace-top portal-workspace-top">
-          <div class="portal-identity">
-            <p class="eyebrow dark" id="workspace-role">Secure workspace</p>
-            <h2 id="workspace-title">Your HR workspace</h2>
-            <p class="account-email" id="account-email"></p>
-          </div>
-          <button class="logout" id="logout" type="button">Log out <span aria-hidden="true">↗</span></button>
-        </header>
-        <p class="subhead portal-workspace-copy" id="workspace-copy"></p>
-        <div id="hr-dashboard-container" class="hr-dashboard-container" aria-live="polite"></div>
-
-        <details class="admin-tools" id="admin-tools" hidden>
-          <summary id="admin-tools-title">Account management</summary>
-          <p class="admin-help">Create employee accounts or issue a one-time activation/reset link. Share links privately; each expires after 24 hours.</p>
-          <form id="invite-form" class="invite-form" novalidate>
-            <label for="invite-email">Employee work email</label>
-            <div class="invite-row">
-              <input id="invite-email" type="email" required maxlength="254" placeholder="employee@aurakaresollutions.com">
-              <button class="secondary" type="submit">Create account</button>
-            </div>
-          </form>
-          <p class="feedback" id="admin-feedback" aria-live="polite"></p>
-          <div class="link-result" id="link-result" hidden>
-            <label for="activation-link">Private one-time link</label>
-            <div class="invite-row">
-              <input id="activation-link" readonly>
-              <button class="secondary" id="copy-link" type="button">Copy link</button>
-            </div>
-          </div>
-          <div class="accounts-heading"><h4>Portal accounts</h4><button id="refresh-accounts" class="text-button" type="button">Refresh</button></div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead>
-              <tbody id="accounts-body"><tr><td colspan="4">Loading accounts…</td></tr></tbody>
-            </table>
-          </div>
-        </details>
-      </div>
-    </section>
+  <main>
+    <img class="logo" src="aurakare-logo-v2.png" alt="AuraKare Solutions">
+    <h1>Choose your HR portal</h1>
+    <p>Sign in using the portal assigned to your account.</p>
+    <nav class="choices" aria-label="Choose a portal">
+      <a class="choice" href="employee/">
+        <h2>Employee portal</h2>
+        <p>View your profile, attendance, leave, performance, and shared company updates.</p>
+        <span class="action">Employee sign in</span>
+      </a>
+      <a class="choice" href="admin/">
+        <h2>Administrator portal</h2>
+        <p>Manage employees, review company activity, and approve leave requests.</p>
+        <span class="action">Administrator sign in</span>
+      </a>
+    </nav>
+    <div class="foot">Account role is verified when you sign in.</div>
   </main>
-  <script src="hr-dashboard.js?v=brand-refresh-20261208" defer></script>
-  <script src="app.js?v=home-greeting-20261208" defer></script>
 </body>
 </html>

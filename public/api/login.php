@@ -9,9 +9,13 @@ portal_require_csrf();
 $input = portal_input();
 $email = strtolower(trim((string) ($input['email'] ?? '')));
 $password = (string) ($input['password'] ?? '');
+$portalRole = (string) ($input['portalRole'] ?? '');
 
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '' || strlen($password) > 1024) {
     portal_json(['error' => 'Enter a valid work email and password.'], 422);
+}
+if ($portalRole !== '' && !in_array($portalRole, ['admin', 'employee'], true)) {
+    portal_json(['error' => 'Choose a valid portal.'], 422);
 }
 
 try {
@@ -59,6 +63,10 @@ try {
 
     if (!in_array($user['role'], ['admin', 'employee'], true)) {
         portal_json(['error' => 'This account cannot sign in. Contact support.'], 403);
+    }
+    if ($portalRole !== '' && $user['role'] !== $portalRole) {
+        $accountType = $user['role'] === 'admin' ? 'administrator' : 'employee';
+        portal_json(['error' => 'This is an ' . $accountType . ' account. Please use the matching portal.'], 403);
     }
 
     $clearAttempts = $pdo->prepare('DELETE FROM auth_login_attempts WHERE email_hash = :email_hash');

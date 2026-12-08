@@ -14,6 +14,7 @@ const activationLink = document.querySelector('#activation-link');
 const hrDashboardContainer = document.querySelector('#hr-dashboard-container');
 let csrfToken = '';
 let currentUser = null;
+const expectedPortalRole = document.body.dataset.portalRole || '';
 
 async function readJson(response) {
   const data = await response.json().catch(() => ({}));
@@ -60,6 +61,13 @@ function showSignin(message = '') {
   workspace.hidden = true;
   signin.hidden = false;
   feedback.textContent = message;
+}
+
+function redirectToRolePortal(role) {
+  if (!expectedPortalRole || role === expectedPortalRole) return false;
+  const destination = role === 'admin' ? 'admin' : 'employee';
+  window.location.replace(`../${destination}/`);
+  return true;
 }
 
 function greetingName(user) {
@@ -121,10 +129,12 @@ form.addEventListener('submit', async (event) => {
     const data = await postJson('api/login.php', {
       email: document.querySelector('#email').value.trim(),
       password: document.querySelector('#password').value,
+      portalRole: expectedPortalRole || undefined,
     });
     csrfToken = data.csrfToken || csrfToken;
     form.reset();
     feedback.textContent = '';
+    if (redirectToRolePortal(data.user.role)) return;
     showWorkspace(data.user);
   } catch (error) {
     feedback.textContent = error.message;
@@ -262,7 +272,7 @@ document.querySelector('#refresh-accounts').addEventListener('click', loadAccoun
     const response = await fetch('api/me.php', { credentials: 'same-origin' });
     const data = await readJson(response);
     csrfToken = data.csrfToken || csrfToken;
-    if (data.user) showWorkspace(data.user);
+    if (data.user && !redirectToRolePortal(data.user.role)) showWorkspace(data.user);
   } catch (_error) {
     showSignin('The portal could not connect to its authentication service. Check that the PHP files and database settings are deployed.');
   }
