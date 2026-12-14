@@ -1,0 +1,114 @@
+name: Deploy HR Portal to MilesWeb
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: milesweb-hr-portal-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Block un-applied database migrations
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$BEFORE_SHA" =~ ^0+$ ]]; then
+            changed_files="$(git show --pretty='' --name-only "$GITHUB_SHA")"
+          else
+            changed_files="$(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA")"
+          fi
+          if grep -Eq '^(database/migrations/|database/schema\.sql$)' <<< "$changed_files"; then
+            echo "Database migration/schema files changed. Apply and verify them separately before deploying."
+            exit 1
+          fi
+
+      - name: Validate deployment configuration
+        env:
+          DEPLOY_HOST: ${{ secrets.MILESWEB_SSH_HOST }}
+          DEPLOY_USER: ${{ secrets.MILESWEB_SSH_USER }}
+          DEPLOY_PATH: ${{ secrets.MILESWEB_DEPLOY_PATH }}
+          EXPECTED_FINGERPRINT: ${{ secrets.MILESWEB_SSH_FINGERPRINT }}
+          SSH_PRIVATE_KEY: ${{ secrets.MILESWEB_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_HOST" || { echo "Missing MILESWEB_SSH_HOST"; exit 1; }
+          test -n "$DEPLOY_USER" || { echo "Missing MILESWEB_SSH_USER"; exit 1; }
+          test -n "$DEPLOY_PATH" || { echo "Missing MILESWEB_DEPLOY_PATH"; exit 1; }
+          test -n "$EXPECTED_FINGERPRINT" || { echo "Missing MILESWEB_SSH_FINGERPRINT"; exit 1; }
+          test -n "$SSH_PRIVATE_KEY" || { echo "Missing MILESWEB_SSH_KEY"; exit 1; }
+          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Invalid SSH host format"; exit 1; }
+          [[ "$DEPLOY_USER" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid SSH username format"; exit 1; }
+          [[ "$DEPLOY_PATH" =~ ^[A-Za-z0-9._~/\/-]+$ ]] || { echo "Invalid deployment path format"; exit 1; }
+          normalized_path="${DEPLOY_PATH%/}"
+          case "$normalized_path" in
+            public_html/hr-portal|*/public_html/hr-portal) ;;
+            *) echo "Refusing unexpected deployment target; expected exactly public_html/hr-portal"; exit 1 ;;
+          esac
+          case "/$normalized_path/" in
+            *"/../"*|*"/./"*) echo "Refusing a deployment path containing dot-segment traversal"; exit 1 ;;
+          esac
+          [[ "$EXPECTED_FINGERPRINT" =~ ^SHA256:[A-Za-z0-9+/=]+$ ]] || { echo "Invalid pinned SSH fingerprint format"; exit 1; }
+
+      - name: Configure SSH private key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.MILESWEB_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/milesweb_deploy_key"
+          chmod 600 "$HOME/.ssh/milesweb_deploy_key"
+
+      - name: Verify pinned server identity and create known_hosts
+        env:
+          DEPLOY_HOST: ${{ secrets.MILESWEB_SSH_HOST }}
+          EXPECTED_FINGERPRINT: ${{ secrets.MILESWEB_SSH_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          scan="$(ssh-keyscan -T 15 -p 22 -t ed25519 "$DEPLOY_HOST" 2>/dev/null)"
+          test -n "$scan" || { echo "Could not retrieve the server ED25519 key"; exit 1; }
+          fingerprints="$(printf '%s\n' "$scan" | ssh-keygen -lf - -E sha256 | awk '{print $2}' | sort -u)"
+          if [[ "$fingerprints" != "$EXPECTED_FINGERPRINT" ]]; then
+            echo "Server SSH fingerprint does not match the MilesWeb-confirmed pin; refusing deployment."
+            exit 1
+          fi
+          printf '%s\n' "$scan" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Verify SSH authentication
+        env:
+          DEPLOY_HOST: ${{ secrets.MILESWEB_SSH_HOST }}
+          DEPLOY_USER: ${{ secrets.MILESWEB_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/milesweb_deploy_key" -p 22 \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            "$DEPLOY_USER@$DEPLOY_HOST" 'true'
+
+      - name: Sync public portal files only
+        env:
+          DEPLOY_HOST: ${{ secrets.MILESWEB_SSH_HOST }}
+          DEPLOY_USER: ${{ secrets.MILESWEB_SSH_USER }}
+          DEPLOY_PATH: ${{ secrets.MILESWEB_DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          rsync -az --no-owner --no-group --no-perms \
+            -e "ssh -i $HOME/.ssh/milesweb_deploy_key -p 22 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts" \
+            public/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH"
